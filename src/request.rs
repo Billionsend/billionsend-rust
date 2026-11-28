@@ -56,6 +56,8 @@ pub(crate) struct Request {
     path: String,
     query: Vec<(String, String)>,
     body: Option<Bytes>,
+    /// The media type of a body that is not JSON.
+    content_type: Option<&'static str>,
     /// An upload's file and fields, encoded into `body` when sent.
     form: Option<Form>,
     headers: Vec<(String, String)>,
@@ -142,6 +144,7 @@ impl Request {
             path,
             query: Vec::new(),
             body: None,
+            content_type: None,
             form: None,
             headers: Vec::new(),
             idempotent: false,
@@ -175,6 +178,13 @@ impl Request {
                 });
             }
         }
+        self
+    }
+
+    /// A body that is the bytes of one file, sent as they are with this media type.
+    pub(crate) fn raw_body(mut self, body: Bytes, content_type: &'static str) -> Self {
+        self.body = Some(body);
+        self.content_type = Some(content_type);
         self
     }
 
@@ -272,7 +282,10 @@ impl Request {
             let value = HeaderValue::from_str(&form.content_type()).expect("an ASCII content type");
             headers.insert(CONTENT_TYPE, value);
         } else if self.body.is_some() {
-            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            headers.insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static(self.content_type.unwrap_or("application/json")),
+            );
         }
         let key = match &self.idempotency_key {
             Some(key) => Some(key.clone()),

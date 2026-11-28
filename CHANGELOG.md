@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+The OpenAPI snapshot follows the published document (243 operations, up from 193).
+
+- New operations: billing (`billing().get`, `plans().list`, `plan().change`, `addons().set`, `overage().set`, `invoices().list`, `portal().create`, `subscription().cancel` and `resume`), agent billing (`agent().billing().get`, `subscribe`, `pay_invoice`, `cancel`), team (`team().get`, `update`, `members()`, `invitations()`), notifications (`notifications().get`, `addresses()`, `preferences().set`), exports (`exports().create`, `get`), broadcasts (`pause`, `resume`, `test`, `unschedule`), automation runs (`retry`, `retry_failed`), the event inbox (`events().inbox().replay`, `replay_dead`), inbox extras (`inboxes().filters().set`, `forward_addresses()`, `webhook().set`, `threads().assign`, `messages().import`), `domains().connect`, `domains().forge().enable`, `contacts().unreachable().remove`, `templates().versions().restore` and `webhooks().test`.
+- `inboxes().messages().import(inbox_id, bytes)` sends the bytes of one message as `message/rfc822`, with `received_at`, `thread_key` and `read` as query parameters.
+- `domains().verify(id, &body)` and `domains().forge().enable(id, &body)` take the optional JSON body the document now declares (pass `&json!({})` for none). `domains().verify` changes its signature.
+- New query parameters: `emails().receiving().list().start_date(..)` and `end_date(..)`. `billing().invoices().list()` pages with `after` only.
+
 ## 0.3.0 (2026-11-28)
 
 The OpenAPI snapshot follows the published document (193 operations, up from 186).

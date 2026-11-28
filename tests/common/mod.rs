@@ -29,6 +29,8 @@ pub const ID2: &str = "7b2e2e49-4d66-4b5f-8b68-1a3c4d5e6f70";
 pub const INBOX: &str = "support@example.com";
 /// The first bytes of a PNG, and a small CSV, for the uploads.
 pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+pub const EML: &[u8] =
+    b"From: ana@example.com\r\nTo: support@example.com\r\nSubject: Hello\r\n\r\nHi\r\n";
 pub const CSV: &[u8] = b"email,first_name\nana@example.com,Ana\n";
 
 pub static SPEC: LazyLock<Value> = LazyLock::new(|| {
@@ -248,8 +250,22 @@ pub fn example(schema: &Value, full: bool) -> Value {
     // describe it) is that member.
     if let Some(members) = s.get("allOf").and_then(Value::as_array) {
         let mut constraining = members.iter().filter(|m| constrains(deref(m)));
-        if let (Some(only), None) = (constraining.next(), constraining.next()) {
+        let first = constraining.next();
+        let second = constraining.next();
+        if let (Some(only), None) = (first, second) {
             return example(only, full);
+        }
+        // Several constraining members that are objects: the instance holds
+        // the properties of all of them.
+        if let (Some(first), Some(second)) = (first, second) {
+            let mut out = Map::new();
+            for member in [first, second].into_iter().chain(constraining) {
+                match example(member, full) {
+                    Value::Object(fields) => out.extend(fields),
+                    other => panic!("cannot merge an allOf member that is {other}"),
+                }
+            }
+            return Value::Object(out);
         }
     }
     if !constrains(s) {
@@ -590,7 +606,7 @@ fn handle(state: &mut State, request: &Request) -> Result<ResponseTemplate, Stri
             .get(name)
             .ok_or_else(|| format!("{at}: path parameter {name} missing"))?;
         let errors = violations(
-            &json!(value),
+            &coerce(value, &p["schema"]),
             &format!("{}/parameters/{i}/schema", op.pointer),
         );
         if !errors.is_empty() {
@@ -673,6 +689,16 @@ fn handle(state: &mut State, request: &Request) -> Result<ResponseTemplate, Stri
                 .unwrap_or("");
             parts =
                 check_form(&op, content_type, &request.body).map_err(|e| format!("{at}: {e}"))?;
+        }
+        Some(spec) if spec["content"].get("message/rfc822").is_some() => {
+            let content_type = request
+                .headers
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            if content_type != "message/rfc822" {
+                return Err(format!("{at}: body must be message/rfc822"));
+            }
         }
         Some(_) => {
             let content_type = request

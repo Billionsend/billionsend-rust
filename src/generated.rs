@@ -19,6 +19,10 @@ impl BillionSend {
     pub fn automations(&self) -> resources::Automations<'_> {
         resources::Automations { client: self }
     }
+    /// The `billing` operations.
+    pub fn billing(&self) -> resources::Billing<'_> {
+        resources::Billing { client: self }
+    }
     /// The `brand` operations.
     pub fn brand(&self) -> resources::Brand<'_> {
         resources::Brand { client: self }
@@ -55,6 +59,10 @@ impl BillionSend {
     pub fn events(&self) -> resources::Events<'_> {
         resources::Events { client: self }
     }
+    /// The `exports` operations.
+    pub fn exports(&self) -> resources::Exports<'_> {
+        resources::Exports { client: self }
+    }
     /// The `inboxes` operations.
     pub fn inboxes(&self) -> resources::Inboxes<'_> {
         resources::Inboxes { client: self }
@@ -62,6 +70,10 @@ impl BillionSend {
     /// The `logs` operations.
     pub fn logs(&self) -> resources::Logs<'_> {
         resources::Logs { client: self }
+    }
+    /// The `notifications` operations.
+    pub fn notifications(&self) -> resources::Notifications<'_> {
+        resources::Notifications { client: self }
     }
     /// The `oauthGrants` operations.
     pub fn oauth_grants(&self) -> resources::OauthGrants<'_> {
@@ -74,6 +86,10 @@ impl BillionSend {
     /// The `suppressions` operations.
     pub fn suppressions(&self) -> resources::Suppressions<'_> {
         resources::Suppressions { client: self }
+    }
+    /// The `team` operations.
+    pub fn team(&self) -> resources::Team<'_> {
+        resources::Team { client: self }
     }
     /// The `templates` operations.
     pub fn templates(&self) -> resources::Templates<'_> {
@@ -123,6 +139,12 @@ pub mod resources {
     }
 
     impl Agent<'_> {
+        /// The `agent.billing` operations.
+        pub fn billing(&self) -> AgentBilling<'_> {
+            AgentBilling {
+                client: self.client,
+            }
+        }
         /// Send the claim link again
         ///
         /// `POST /agent/claim-email`
@@ -151,6 +173,59 @@ pub mod resources {
         pub fn status(&self) -> requests::AgentStatus {
             let inner = Request::new(self.client, Method::GET, "/agent/status", &[]);
             requests::AgentStatus { inner }
+        }
+    }
+
+    /// The `agent.billing` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct AgentBilling<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl AgentBilling<'_> {
+        /// End the plan when the paid period ends
+        ///
+        /// `POST /agent/billing/cancel`
+        ///
+        /// BillionSend extension, for an unclaimed account. Ends the plan when the period already paid for ends; nothing is refunded and nothing stops before then. `cancel: false` takes it back.
+        pub fn cancel<B: serde::Serialize + ?Sized>(
+            &self,
+            body: &B,
+        ) -> requests::AgentBillingCancel {
+            let inner =
+                Request::new(self.client, Method::POST, "/agent/billing/cancel", &[]).json(body);
+            requests::AgentBillingCancel { inner }
+        }
+        /// Get the account's plan and what it owes
+        ///
+        /// `GET /agent/billing`
+        ///
+        /// BillionSend extension, for an account an agent signed up for and nobody has claimed. The plan it has, the plans it can buy and their prices, the invoice that is due (pay it with `POST /agent/billing/invoice`; the plan is canceled 3 days after its due date if it is still unpaid) and the latest payments. A claimed account answers 409 `already_claimed`: it pays in the dashboard.
+        pub fn get(&self) -> requests::AgentBillingGet {
+            let inner = Request::new(self.client, Method::GET, "/agent/billing", &[]);
+            requests::AgentBillingGet { inner }
+        }
+        /// Pay the invoice that is due
+        ///
+        /// `POST /agent/billing/invoice`
+        ///
+        /// BillionSend extension, for an unclaimed account. Pays the oldest open invoice of the plan (`payment_due` in `GET /agent/billing`) for exactly what it still owes. An invoice left unpaid 3 days past its due date cancels the plan. The payment is a machine payment (https://mpp.dev): without a credential the answer is HTTP 402 with a `WWW-Authenticate: Payment` challenge; pay it (a card through Stripe's Link wallet, or a stablecoin) and repeat the request with the credential in the `Payment-Authorization` header (the `Authorization` header stays your API key). A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
+        pub fn pay_invoice(&self) -> requests::AgentBillingPayInvoice {
+            let inner = Request::new(self.client, Method::POST, "/agent/billing/invoice", &[]);
+            requests::AgentBillingPayInvoice { inner }
+        }
+        /// Buy a plan
+        ///
+        /// `POST /agent/billing/plan`
+        ///
+        /// BillionSend extension, for an unclaimed account. Buys the plan at the price `GET /agent/billing` lists; once it is applied the account takes the plan's limits and sends from its shared-domain inbox, with no checkout page and no person (a stablecoin payment needs no one at all). The plan is billed by invoice: each period's invoice is due 7 days after it opens, and `POST /agent/billing/invoice` pays it. Overage is off, so sending stops at the plan's included volume. The payment is a machine payment (https://mpp.dev): without a credential the answer is HTTP 402 with a `WWW-Authenticate: Payment` challenge; pay it (a card through Stripe's Link wallet, or a stablecoin) and repeat the request with the credential in the `Payment-Authorization` header (the `Authorization` header stays your API key). A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
+        pub fn subscribe<B: serde::Serialize + ?Sized>(
+            &self,
+            body: &B,
+        ) -> requests::AgentBillingSubscribe {
+            let inner =
+                Request::new(self.client, Method::POST, "/agent/billing/plan", &[]).json(body);
+            requests::AgentBillingSubscribe { inner }
         }
     }
 
@@ -520,6 +595,241 @@ pub mod resources {
             );
             requests::AutomationsRunsList { inner }
         }
+        /// Retry a run that failed on our side
+        ///
+        /// `POST /automations/{id}/runs/{run_id}/retry`
+        ///
+        /// BillionSend extension. Retries one run that failed with an internal error: it goes on from where it stood and the steps it finished are not run again. A run that failed for any other reason, or is not failed, answers 409.
+        pub fn retry(
+            &self,
+            id: impl AsRef<str>,
+            run_id: impl AsRef<str>,
+        ) -> requests::AutomationsRunsRetry {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/automations/{id}/runs/{run_id}/retry",
+                &[("id", id.as_ref()), ("run_id", run_id.as_ref())],
+            );
+            requests::AutomationsRunsRetry { inner }
+        }
+        /// Retry every run that failed on our side
+        ///
+        /// `POST /automations/{id}/runs/retry-failed`
+        ///
+        /// BillionSend extension. Retries every run of the automation that failed with an internal error within the last `days` (all of them without it), each from where it stood.
+        pub fn retry_failed<B: serde::Serialize + ?Sized>(
+            &self,
+            id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::AutomationsRunsRetryFailed {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/automations/{id}/runs/retry-failed",
+                &[("id", id.as_ref())],
+            )
+            .json(body);
+            requests::AutomationsRunsRetryFailed { inner }
+        }
+    }
+
+    /// The `billing` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Billing<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl Billing<'_> {
+        /// The `billing.addons` operations.
+        pub fn addons(&self) -> BillingAddons<'_> {
+            BillingAddons {
+                client: self.client,
+            }
+        }
+        /// The `billing.invoices` operations.
+        pub fn invoices(&self) -> BillingInvoices<'_> {
+            BillingInvoices {
+                client: self.client,
+            }
+        }
+        /// The `billing.overage` operations.
+        pub fn overage(&self) -> BillingOverage<'_> {
+            BillingOverage {
+                client: self.client,
+            }
+        }
+        /// The `billing.plan` operations.
+        pub fn plan(&self) -> BillingPlan<'_> {
+            BillingPlan {
+                client: self.client,
+            }
+        }
+        /// The `billing.plans` operations.
+        pub fn plans(&self) -> BillingPlans<'_> {
+            BillingPlans {
+                client: self.client,
+            }
+        }
+        /// The `billing.portal` operations.
+        pub fn portal(&self) -> BillingPortal<'_> {
+            BillingPortal {
+                client: self.client,
+            }
+        }
+        /// The `billing.subscription` operations.
+        pub fn subscription(&self) -> BillingSubscription<'_> {
+            BillingSubscription {
+                client: self.client,
+            }
+        }
+        /// Get the plan and billing period
+        ///
+        /// `GET /billing`
+        ///
+        /// The team's plan, how it bills, the period it renews at, a scheduled move or cancellation, and whether overage is on.
+        pub fn get(&self) -> requests::BillingGet {
+            let inner = Request::new(self.client, Method::GET, "/billing", &[]);
+            requests::BillingGet { inner }
+        }
+    }
+
+    /// The `billing.addons` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct BillingAddons<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl BillingAddons<'_> {
+        /// Set the number of add-on packs
+        ///
+        /// `PUT /billing/addons`
+        ///
+        /// Sets how many units of one add-on the subscription holds: packs of ten sending domains (`domains`), packs of ten inboxes (`inboxes`), or single dedicated IPs (`dedicated_ips`, Scale plan only, at most 10); 0 removes them. More is charged at once, prorated, and applies when paid (`payment_required` hands back the invoice page when the bank declines); fewer applies at once. Needs a live subscription and the owner or admin role; buying waits out a hold, like moving up a plan.
+        pub fn set<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::BillingAddonsSet {
+            let inner = Request::new(self.client, Method::PUT, "/billing/addons", &[]).json(body);
+            requests::BillingAddonsSet { inner }
+        }
+    }
+
+    /// The `billing.invoices` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct BillingInvoices<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl BillingInvoices<'_> {
+        /// List invoices
+        ///
+        /// `GET /billing/invoices`
+        ///
+        /// The team's invoices, newest first, with the hosted page and the PDF of each. Needs the owner or admin role.
+        pub fn list(&self) -> requests::BillingInvoicesList {
+            let inner = Request::new(self.client, Method::GET, "/billing/invoices", &[]);
+            requests::BillingInvoicesList { inner }
+        }
+    }
+
+    /// The `billing.overage` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct BillingOverage<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl BillingOverage<'_> {
+        /// Switch overage on or off
+        ///
+        /// `PUT /billing/overage`
+        ///
+        /// Overage bills the emails sent past the plan's included volume instead of refusing them. It needs a live monthly subscription. Needs the owner or admin role.
+        pub fn set<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::BillingOverageSet {
+            let inner = Request::new(self.client, Method::PUT, "/billing/overage", &[]).json(body);
+            requests::BillingOverageSet { inner }
+        }
+    }
+
+    /// The `billing.plan` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct BillingPlan<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl BillingPlan<'_> {
+        /// Change the plan
+        ///
+        /// `POST /billing/plan`
+        ///
+        /// Moves the team to another plan or billing interval. With no live subscription the answer is a Checkout page to pay at (`checkout_required`); with one, a move up is charged at once and applies when paid, and a move down applies when the paid period ends. Needs the owner or admin role.
+        pub fn change<B: serde::Serialize + ?Sized>(
+            &self,
+            body: &B,
+        ) -> requests::BillingPlanChange {
+            let inner = Request::new(self.client, Method::POST, "/billing/plan", &[]).json(body);
+            requests::BillingPlanChange { inner }
+        }
+    }
+
+    /// The `billing.plans` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct BillingPlans<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl BillingPlans<'_> {
+        /// List the plans
+        ///
+        /// `GET /billing/plans`
+        ///
+        /// The plans a team can be on, cheapest first, with what each includes and costs.
+        pub fn list(&self) -> requests::BillingPlansList {
+            let inner = Request::new(self.client, Method::GET, "/billing/plans", &[]);
+            requests::BillingPlansList { inner }
+        }
+    }
+
+    /// The `billing.portal` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct BillingPortal<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl BillingPortal<'_> {
+        /// Open the billing portal
+        ///
+        /// `POST /billing/portal`
+        ///
+        /// A short-lived link to Stripe's customer portal, where the card and the billing details change. Needs the owner or admin role.
+        pub fn create(&self) -> requests::BillingPortalCreate {
+            let inner = Request::new(self.client, Method::POST, "/billing/portal", &[]);
+            requests::BillingPortalCreate { inner }
+        }
+    }
+
+    /// The `billing.subscription` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct BillingSubscription<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl BillingSubscription<'_> {
+        /// Cancel at the end of the period
+        ///
+        /// `POST /billing/cancel`
+        ///
+        /// Ends the subscription when its last paid period ends; the plan stays until then. Needs the owner or admin role.
+        pub fn cancel(&self) -> requests::BillingSubscriptionCancel {
+            let inner = Request::new(self.client, Method::POST, "/billing/cancel", &[]);
+            requests::BillingSubscriptionCancel { inner }
+        }
+        /// Take a cancellation back
+        ///
+        /// `POST /billing/resume`
+        ///
+        /// Takes a scheduled cancellation back: the subscription keeps renewing. Needs the owner or admin role.
+        pub fn resume(&self) -> requests::BillingSubscriptionResume {
+            let inner = Request::new(self.client, Method::POST, "/billing/resume", &[]);
+            requests::BillingSubscriptionResume { inner }
+        }
     }
 
     /// The `brand` operations.
@@ -782,6 +1092,20 @@ pub mod resources {
             let inner = Request::new(self.client, Method::GET, "/broadcasts", &[]);
             requests::BroadcastsList { inner }
         }
+        /// Pause a sending broadcast
+        ///
+        /// `POST /broadcasts/{id}/pause`
+        ///
+        /// BillionSend extension. Stops a broadcast that is sending: rows not yet handed to SES wait, and `POST /broadcasts/{id}/resume` goes on. A broadcast that is not sending answers 400.
+        pub fn pause(&self, id: impl AsRef<str>) -> requests::BroadcastsPause {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/broadcasts/{id}/pause",
+                &[("id", id.as_ref())],
+            );
+            requests::BroadcastsPause { inner }
+        }
         /// List broadcast recipients
         ///
         /// `GET /broadcasts/{id}/recipients`
@@ -795,6 +1119,20 @@ pub mod resources {
                 &[("id", id.as_ref())],
             );
             requests::BroadcastsRecipients { inner }
+        }
+        /// Resume a paused broadcast
+        ///
+        /// `POST /broadcasts/{id}/resume`
+        ///
+        /// BillionSend extension. Goes on with a broadcast the team paused or the bounce check stopped (which also lets go what a failed first-send review held). A pause BillionSend set is lifted only by BillionSend.
+        pub fn resume(&self, id: impl AsRef<str>) -> requests::BroadcastsResume {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/broadcasts/{id}/resume",
+                &[("id", id.as_ref())],
+            );
+            requests::BroadcastsResume { inner }
         }
         /// Send a broadcast
         ///
@@ -812,6 +1150,34 @@ pub mod resources {
             )
             .json(body);
             requests::BroadcastsSend { inner }
+        }
+        /// Send a test of a broadcast
+        ///
+        /// `POST /broadcasts/{id}/test`
+        ///
+        /// BillionSend extension. Sends the broadcast's current content, rendered the way the fan-out renders it (merge fields, preheader, the default unsubscribe footer), to the person behind the key or token, with the subject marked as a test. A real email through the plan's quota; a team may send ten tests an hour.
+        pub fn test(&self, id: impl AsRef<str>) -> requests::BroadcastsTest {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/broadcasts/{id}/test",
+                &[("id", id.as_ref())],
+            );
+            requests::BroadcastsTest { inner }
+        }
+        /// Withdraw a schedule
+        ///
+        /// `POST /broadcasts/{id}/unschedule`
+        ///
+        /// BillionSend extension. Turns a scheduled broadcast back into a draft to edit it, and deletes the job that was waiting for its time. Only while its time has not come; a broadcast of a group changes only through its group.
+        pub fn unschedule(&self, id: impl AsRef<str>) -> requests::BroadcastsUnschedule {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/broadcasts/{id}/unschedule",
+                &[("id", id.as_ref())],
+            );
+            requests::BroadcastsUnschedule { inner }
         }
         /// Update a broadcast
         ///
@@ -930,6 +1296,12 @@ pub mod resources {
         /// The `contacts.topics` operations.
         pub fn topics(&self) -> ContactsTopics<'_> {
             ContactsTopics {
+                client: self.client,
+            }
+        }
+        /// The `contacts.unreachable` operations.
+        pub fn unreachable(&self) -> ContactsUnreachable<'_> {
+            ContactsUnreachable {
                 client: self.client,
             }
         }
@@ -1195,6 +1567,29 @@ pub mod resources {
         }
     }
 
+    /// The `contacts.unreachable` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct ContactsUnreachable<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl ContactsUnreachable<'_> {
+        /// Delete the contacts your mail never reaches
+        ///
+        /// `POST /contacts/unreachable/delete`
+        ///
+        /// Deletes every contact that is unsubscribed from the whole team or covered by a suppression (a hard bounce, a complaint, a manual or invalid-address entry, or an entry for its domain), as a background job in batches. The opt-outs and suppressions stay, so importing the same addresses again is blocked the same; it makes room under the plan's contact limit. A contact that opted out of one sending domain only still receives mail from your other domains and is kept. `pending` says whether batches are left to finish in the background.
+        pub fn remove(&self) -> requests::ContactsUnreachableRemove {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/contacts/unreachable/delete",
+                &[],
+            );
+            requests::ContactsUnreachableRemove { inner }
+        }
+    }
+
     /// The `deliverability` operations.
     #[derive(Debug, Clone, Copy)]
     pub struct Deliverability<'a> {
@@ -1226,11 +1621,31 @@ pub mod resources {
                 client: self.client,
             }
         }
+        /// The `domains.forge` operations.
+        pub fn forge(&self) -> DomainsForge<'_> {
+            DomainsForge {
+                client: self.client,
+            }
+        }
         /// The `domains.unsubscribePage` operations.
         pub fn unsubscribe_page(&self) -> DomainsUnsubscribePage<'_> {
             DomainsUnsubscribePage {
                 client: self.client,
             }
+        }
+        /// Set up the domain's DNS in one step
+        ///
+        /// `GET /domains/{id}/connect`
+        ///
+        /// BillionSend extension: finds the DNS provider the domain's zone is on (Domain Connect) and, when it applies BillionSend's records, returns the link to its confirmation page; the provider writes the DKIM, MAIL FROM and, when the domain receives, MX records once the person confirms there. When it can't (the provider offers no Domain Connect, hasn't taken BillionSend's template, or can't be reached), supported is false and the records of GET /domains/{id} are added by hand as before. Nothing is written by this call, and DMARC is never part of it.
+        pub fn connect(&self, id: impl AsRef<str>) -> requests::DomainsConnect {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/domains/{id}/connect",
+                &[("id", id.as_ref())],
+            );
+            requests::DomainsConnect { inner }
         }
         /// Create a domain
         ///
@@ -1292,13 +1707,20 @@ pub mod resources {
         /// Verify a domain
         ///
         /// `POST /domains/{id}/verify`
-        pub fn verify(&self, id: impl AsRef<str>) -> requests::DomainsVerify {
+        ///
+        /// The body is optional. `{ "scope": ["forge"] }` asks to check only the Forge records; no domain has Forge enabled, so it answers 409 forge_not_enabled.
+        pub fn verify<B: serde::Serialize + ?Sized>(
+            &self,
+            id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::DomainsVerify {
             let inner = Request::new(
                 self.client,
                 Method::POST,
                 "/domains/{id}/verify",
                 &[("id", id.as_ref())],
-            );
+            )
+            .json(body);
             requests::DomainsVerify { inner }
         }
     }
@@ -1349,6 +1771,34 @@ pub mod resources {
                 &[("id", id.as_ref())],
             );
             requests::DomainsClaimsVerify { inner }
+        }
+    }
+
+    /// The `domains.forge` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct DomainsForge<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl DomainsForge<'_> {
+        /// Enable Forge on a domain
+        ///
+        /// `POST /domains/{id}/forge`
+        ///
+        /// The body `{ custom_return_path }` is optional. Forge would move a domain's sending and receiving onto a separate mail infrastructure; BillionSend sends through SES and receives on its own mail servers, so there is nothing to move a domain onto and this always answers 422 forge_unavailable.
+        pub fn enable<B: serde::Serialize + ?Sized>(
+            &self,
+            id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::DomainsForgeEnable {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/domains/{id}/forge",
+                &[("id", id.as_ref())],
+            )
+            .json(body);
+            requests::DomainsForgeEnable { inner }
         }
     }
 
@@ -1815,6 +2265,12 @@ pub mod resources {
     }
 
     impl Events<'_> {
+        /// The `events.inbox` operations.
+        pub fn inbox(&self) -> EventsInbox<'_> {
+            EventsInbox {
+                client: self.client,
+            }
+        }
         /// Create an event
         ///
         /// `POST /events`
@@ -1893,6 +2349,70 @@ pub mod resources {
         }
     }
 
+    /// The `events.inbox` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct EventsInbox<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl EventsInbox<'_> {
+        /// Replay one event the matcher gave up on
+        ///
+        /// `POST /events/inbox/{id}/replay`
+        ///
+        /// BillionSend extension. Sends one dead or dropped event of the automation event inbox back to the matcher, which starts or wakes the runs that listen for it. Any other event answers 409.
+        pub fn replay(&self, id: impl AsRef<str>) -> requests::EventsInboxReplay {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/events/inbox/{id}/replay",
+                &[("id", id.as_ref())],
+            );
+            requests::EventsInboxReplay { inner }
+        }
+        /// Replay every dead event
+        ///
+        /// `POST /events/inbox/replay-dead`
+        ///
+        /// BillionSend extension. Sends every dead event of the last 14 days (the inbox's window) back to the matcher.
+        pub fn replay_dead(&self) -> requests::EventsInboxReplayDead {
+            let inner = Request::new(self.client, Method::POST, "/events/inbox/replay-dead", &[]);
+            requests::EventsInboxReplayDead { inner }
+        }
+    }
+
+    /// The `exports` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Exports<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl Exports<'_> {
+        /// Create an export
+        ///
+        /// `POST /exports`
+        ///
+        /// Asks for one of the dashboard's CSV exports (contacts, opt-outs, suppressions, emails, logs, domains, API keys, automations, broadcast recipients, the audit log). The answer carries the link that downloads it for an hour; the file is read from the live data when the link is opened. Which resources a key may export follows the dashboard's roles. A team may have 20 exports open at once.
+        pub fn create<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::ExportsCreate {
+            let inner = Request::new(self.client, Method::POST, "/exports", &[]).json(body);
+            requests::ExportsCreate { inner }
+        }
+        /// Get an export
+        ///
+        /// `GET /exports/{id}`
+        ///
+        /// The export's state and, while it is ready, the link that downloads it.
+        pub fn get(&self, id: impl AsRef<str>) -> requests::ExportsGet {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/exports/{id}",
+                &[("id", id.as_ref())],
+            );
+            requests::ExportsGet { inner }
+        }
+    }
+
     /// The `inboxes` operations.
     #[derive(Debug, Clone, Copy)]
     pub struct Inboxes<'a> {
@@ -1924,9 +2444,27 @@ pub mod resources {
                 client: self.client,
             }
         }
+        /// The `inboxes.filters` operations.
+        pub fn filters(&self) -> InboxesFilters<'_> {
+            InboxesFilters {
+                client: self.client,
+            }
+        }
+        /// The `inboxes.forwardAddresses` operations.
+        pub fn forward_addresses(&self) -> InboxesForwardAddresses<'_> {
+            InboxesForwardAddresses {
+                client: self.client,
+            }
+        }
         /// The `inboxes.labels` operations.
         pub fn labels(&self) -> InboxesLabels<'_> {
             InboxesLabels {
+                client: self.client,
+            }
+        }
+        /// The `inboxes.messages` operations.
+        pub fn messages(&self) -> InboxesMessages<'_> {
+            InboxesMessages {
                 client: self.client,
             }
         }
@@ -1945,6 +2483,12 @@ pub mod resources {
         /// The `inboxes.threads` operations.
         pub fn threads(&self) -> InboxesThreads<'_> {
             InboxesThreads {
+                client: self.client,
+            }
+        }
+        /// The `inboxes.webhook` operations.
+        pub fn webhook(&self) -> InboxesWebhook<'_> {
+            InboxesWebhook {
                 client: self.client,
             }
         }
@@ -2018,7 +2562,7 @@ pub mod resources {
         ///
         /// `PATCH /inboxes/{inbox_id}`
         ///
-        /// Its name or from_name; BillionSend extension: expires_in, a new lifetime counted from now. On a shared-domain inbox a new from_name is reviewed first (503 while that review is unavailable). Returns the full inbox.
+        /// Its name or from_name; BillionSend extensions: expires_in, a new lifetime counted from now, signature, added to everything the inbox sends, and deactivate_at, which stops the inbox taking and sending mail without deleting it. On a shared-domain inbox a new from_name is reviewed first (503 while that review is unavailable). Returns the full inbox.
         pub fn update<B: serde::Serialize + ?Sized>(
             &self,
             inbox_id: impl AsRef<str>,
@@ -2046,7 +2590,7 @@ pub mod resources {
         ///
         /// `GET /inboxes/{inbox_id}/agent`
         ///
-        /// The instructions, tone and allowed actions saved for this inbox's agent; empty until a first update. BillionSend stores these settings and runs no agent of its own: your own agent reads them (an inbox-scoped key can read its inbox's) and acts on the inbox through the API or MCP.
+        /// The instructions, tone and allowed actions saved for this inbox's agent; empty until a first update. With actions switched on, the inbox's built-in agent reads each message delivered into it (not spam, not held, not marked suspicious) and, under these instructions and tone, does only those actions: draft a reply or a forward, put existing labels on the thread, give it to a team member, or file it under spam, archive or trash. It never sends: a draft waits for a person or your own agent, which can also read these settings (an inbox-scoped key can read its inbox's). A forward draft goes only to team members, owner addresses or addresses written in the instructions. Turns are capped per inbox and per team each UTC day by plan; past a cap the message stays as it arrived. Every action is in the inbox activity as the agent, and a webhook it causes carries `source: agent`.
         pub fn get(&self, inbox_id: impl AsRef<str>) -> requests::InboxesAgentGet {
             let inner = Request::new(
                 self.client,
@@ -2060,7 +2604,7 @@ pub mod resources {
         ///
         /// `PATCH /inboxes/{inbox_id}/agent`
         ///
-        /// Saves the instructions, tone and allowed actions of this inbox's agent. Send at least one field; a field left out keeps its value, `null` clears instructions or tone, and `actions` replaces the list. BillionSend stores these settings and runs no agent of its own: your own agent reads them (an inbox-scoped key can read its inbox's) and acts on the inbox through the API or MCP. Needs a developer role; an inbox-scoped key cannot change them.
+        /// Saves the instructions, tone and allowed actions of this inbox's agent. Send at least one field; a field left out keeps its value, `null` clears instructions or tone, and `actions` replaces the list. With actions switched on, the inbox's built-in agent reads each message delivered into it (not spam, not held, not marked suspicious) and, under these instructions and tone, does only those actions: draft a reply or a forward, put existing labels on the thread, give it to a team member, or file it under spam, archive or trash. It never sends: a draft waits for a person or your own agent, which can also read these settings (an inbox-scoped key can read its inbox's). A forward draft goes only to team members, owner addresses or addresses written in the instructions. Turns are capped per inbox and per team each UTC day by plan; past a cap the message stays as it arrived. Every action is in the inbox activity as the agent, and a webhook it causes carries `source: agent`. Needs a developer role; an inbox-scoped key cannot change them.
         pub fn update<B: serde::Serialize + ?Sized>(
             &self,
             inbox_id: impl AsRef<str>,
@@ -2293,6 +2837,118 @@ pub mod resources {
         }
     }
 
+    /// The `inboxes.filters` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct InboxesFilters<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl InboxesFilters<'_> {
+        /// Set an inbox's receiving filters
+        ///
+        /// `PUT /inboxes/{inbox_id}/filters`
+        ///
+        /// BillionSend extension: the three filters of what the inbox receives, each one of the dashboard's choices or null for none: reject mail at or above a spam score, strip attachments over a size (MB), and how long the raw message is kept (days). Replaces all three. Needs the owner, admin or developer role.
+        pub fn set<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesFiltersSet {
+            let inner = Request::new(
+                self.client,
+                Method::PUT,
+                "/inboxes/{inbox_id}/filters",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .json(body);
+            requests::InboxesFiltersSet { inner }
+        }
+    }
+
+    /// The `inboxes.forwardAddresses` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct InboxesForwardAddresses<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl InboxesForwardAddresses<'_> {
+        /// Add a forward address
+        ///
+        /// `POST /inboxes/{inbox_id}/forward-addresses`
+        ///
+        /// BillionSend extension: adds an address outside the team and emails it a confirmation link. Nothing is forwarded to it, and forward_to cannot name it, until its person follows the link; following it adds the address to forward_to. An inbox holds up to 5; a team adds up to 20 an hour. Every copy forwarded counts as a sent email in the team's quota. Needs the owner, admin or developer role, or a full access team key.
+        pub fn create<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesForwardAddressesCreate {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/inboxes/{inbox_id}/forward-addresses",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .json(body);
+            requests::InboxesForwardAddressesCreate { inner }
+        }
+        /// Remove a forward address
+        ///
+        /// `DELETE /inboxes/{inbox_id}/forward-addresses/{address_id}`
+        ///
+        /// BillionSend extension: also takes it out of the inbox's forward_to, so nothing is forwarded to it again. Needs the owner, admin or developer role, or a full access team key.
+        pub fn delete(
+            &self,
+            inbox_id: impl AsRef<str>,
+            address_id: impl AsRef<str>,
+        ) -> requests::InboxesForwardAddressesDelete {
+            let inner = Request::new(
+                self.client,
+                Method::DELETE,
+                "/inboxes/{inbox_id}/forward-addresses/{address_id}",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("address_id", address_id.as_ref()),
+                ],
+            );
+            requests::InboxesForwardAddressesDelete { inner }
+        }
+        /// List forward addresses
+        ///
+        /// `GET /inboxes/{inbox_id}/forward-addresses`
+        ///
+        /// BillionSend extension: the addresses outside the team the inbox may forward to, confirmed or waiting for their person's confirmation.
+        pub fn list(&self, inbox_id: impl AsRef<str>) -> requests::InboxesForwardAddressesList {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/inboxes/{inbox_id}/forward-addresses",
+                &[("inbox_id", inbox_id.as_ref())],
+            );
+            requests::InboxesForwardAddressesList { inner }
+        }
+        /// Send the confirmation email again
+        ///
+        /// `POST /inboxes/{inbox_id}/forward-addresses/{address_id}/confirmation`
+        ///
+        /// BillionSend extension: mails the link again to an address still waiting, at most 5 times in all and 2 minutes apart.
+        pub fn send_confirmation(
+            &self,
+            inbox_id: impl AsRef<str>,
+            address_id: impl AsRef<str>,
+        ) -> requests::InboxesForwardAddressesSendConfirmation {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/inboxes/{inbox_id}/forward-addresses/{address_id}/confirmation",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("address_id", address_id.as_ref()),
+                ],
+            );
+            requests::InboxesForwardAddressesSendConfirmation { inner }
+        }
+    }
+
     /// The `inboxes.labels` operations.
     #[derive(Debug, Clone, Copy)]
     pub struct InboxesLabels<'a> {
@@ -2374,6 +3030,36 @@ pub mod resources {
             )
             .json(body);
             requests::InboxesLabelsUpdate { inner }
+        }
+    }
+
+    /// The `inboxes.messages` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct InboxesMessages<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl InboxesMessages<'_> {
+        /// Import a message
+        ///
+        /// `POST /inboxes/{inbox_id}/messages/import`
+        ///
+        /// Writes one historic message, sent as the request body in RFC 5322 form (`Content-Type: message/rfc822`, at most 25 MiB), into the inbox: for moving a mailbox over from another provider. It is not receiving: the message spends no receiving allowance, is not screened, judged or forwarded, and announces nothing (no `email.received`, no `inbox.*` event, nothing on the stream), but it is searchable, threaded and readable over the thread routes and IMAP like any other message. The plan's message size and storage cap still apply, and a message older than the team's received-mail retention window is refused, since the next retention pass would remove it. Sending the same bytes to the same inbox again changes nothing and answers `duplicate`.
+        ///
+        /// `body`: the bytes of the request, sent as `message/rfc822`: a `Vec<u8>`, `String`, `&'static [u8]`, `&'static str` or [`Bytes`](bytes::Bytes).
+        pub fn import(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: impl Into<bytes::Bytes>,
+        ) -> requests::InboxesMessagesImport {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/inboxes/{inbox_id}/messages/import",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .raw_body(body.into(), "message/rfc822");
+            requests::InboxesMessagesImport { inner }
         }
     }
 
@@ -2483,6 +3169,29 @@ pub mod resources {
             InboxesThreadsLabels {
                 client: self.client,
             }
+        }
+        /// Assign a thread
+        ///
+        /// `PUT /inboxes/{inbox_id}/threads/{thread_id}/assignee`
+        ///
+        /// BillionSend extension: gives the thread to a member of the team (`user_id`, as `GET /team/members` lists them), or to nobody with `user_id: null`. Any member's team key may.
+        pub fn assign<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            thread_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesThreadsAssign {
+            let inner = Request::new(
+                self.client,
+                Method::PUT,
+                "/inboxes/{inbox_id}/threads/{thread_id}/assignee",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("thread_id", thread_id.as_ref()),
+                ],
+            )
+            .json(body);
+            requests::InboxesThreadsAssign { inner }
         }
         /// Delete a thread
         ///
@@ -2762,6 +3471,34 @@ pub mod resources {
         }
     }
 
+    /// The `inboxes.webhook` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct InboxesWebhook<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl InboxesWebhook<'_> {
+        /// Choose the webhook that hears an inbox
+        ///
+        /// `PUT /inboxes/{inbox_id}/webhook`
+        ///
+        /// BillionSend extension: makes one enabled webhook endpoint that takes received-mail events the one that hears this inbox's new mail, or none with `endpoint_id: null`. An endpoint that takes every inbox needs no entry and is left alone. Needs the owner, admin or developer role.
+        pub fn set<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesWebhookSet {
+            let inner = Request::new(
+                self.client,
+                Method::PUT,
+                "/inboxes/{inbox_id}/webhook",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .json(body);
+            requests::InboxesWebhookSet { inner }
+        }
+    }
+
     /// The `logs` operations.
     #[derive(Debug, Clone, Copy)]
     pub struct Logs<'a> {
@@ -2791,6 +3528,108 @@ pub mod resources {
         pub fn list(&self) -> requests::LogsList {
             let inner = Request::new(self.client, Method::GET, "/logs", &[]);
             requests::LogsList { inner }
+        }
+    }
+
+    /// The `notifications` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Notifications<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl Notifications<'_> {
+        /// The `notifications.addresses` operations.
+        pub fn addresses(&self) -> NotificationsAddresses<'_> {
+            NotificationsAddresses {
+                client: self.client,
+            }
+        }
+        /// The `notifications.preferences` operations.
+        pub fn preferences(&self) -> NotificationsPreferences<'_> {
+            NotificationsPreferences {
+                client: self.client,
+            }
+        }
+        /// Get notification settings
+        ///
+        /// `GET /notifications`
+        ///
+        /// Who hears the team's owner notices (billing, limits, deliverability): the switches of the person behind the request, the owners, and the extra addresses an owner added.
+        pub fn get(&self) -> requests::NotificationsGet {
+            let inner = Request::new(self.client, Method::GET, "/notifications", &[]);
+            requests::NotificationsGet { inner }
+        }
+    }
+
+    /// The `notifications.addresses` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct NotificationsAddresses<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl NotificationsAddresses<'_> {
+        /// Add an extra notification address
+        ///
+        /// `POST /notifications/addresses`
+        ///
+        /// Adds an address (up to five per team) to hear the owner notices besides the owners. It gets a confirmation email and receives nothing until its holder opens the link in it. Owners only.
+        pub fn add<B: serde::Serialize + ?Sized>(
+            &self,
+            body: &B,
+        ) -> requests::NotificationsAddressesAdd {
+            let inner =
+                Request::new(self.client, Method::POST, "/notifications/addresses", &[]).json(body);
+            requests::NotificationsAddressesAdd { inner }
+        }
+        /// Remove an extra notification address
+        ///
+        /// `DELETE /notifications/addresses/{id}`
+        ///
+        /// Stops sending the owner notices to an extra address. Owners only. Add one with `POST /notifications/addresses`: the address must confirm itself through a link only its holder receives.
+        pub fn remove(&self, id: impl AsRef<str>) -> requests::NotificationsAddressesRemove {
+            let inner = Request::new(
+                self.client,
+                Method::DELETE,
+                "/notifications/addresses/{id}",
+                &[("id", id.as_ref())],
+            );
+            requests::NotificationsAddressesRemove { inner }
+        }
+        /// Send an address's confirmation again
+        ///
+        /// `POST /notifications/addresses/{id}/send-again`
+        ///
+        /// Mails the confirmation link of an unconfirmed address again: a couple of minutes between sends and five sends per address. Owners only.
+        pub fn send_again(&self, id: impl AsRef<str>) -> requests::NotificationsAddressesSendAgain {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/notifications/addresses/{id}/send-again",
+                &[("id", id.as_ref())],
+            );
+            requests::NotificationsAddressesSendAgain { inner }
+        }
+    }
+
+    /// The `notifications.preferences` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct NotificationsPreferences<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl NotificationsPreferences<'_> {
+        /// Switch a notice on or off
+        ///
+        /// `PUT /notifications/preferences`
+        ///
+        /// Sets one switch of the person behind the request (the key's maker, or the signed-in person) for one channel. It applies to every team that person owns.
+        pub fn set<B: serde::Serialize + ?Sized>(
+            &self,
+            body: &B,
+        ) -> requests::NotificationsPreferencesSet {
+            let inner = Request::new(self.client, Method::PUT, "/notifications/preferences", &[])
+                .json(body);
+            requests::NotificationsPreferencesSet { inner }
         }
     }
 
@@ -3010,6 +3849,155 @@ pub mod resources {
         }
     }
 
+    /// The `team` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Team<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl Team<'_> {
+        /// The `team.invitations` operations.
+        pub fn invitations(&self) -> TeamInvitations<'_> {
+            TeamInvitations {
+                client: self.client,
+            }
+        }
+        /// The `team.members` operations.
+        pub fn members(&self) -> TeamMembers<'_> {
+            TeamMembers {
+                client: self.client,
+            }
+        }
+        /// Get the team's settings
+        ///
+        /// `GET /team`
+        ///
+        /// The team's name, time zone and content retention window.
+        pub fn get(&self) -> requests::TeamGet {
+            let inner = Request::new(self.client, Method::GET, "/team", &[]);
+            requests::TeamGet { inner }
+        }
+        /// Change the team's settings
+        ///
+        /// `PATCH /team`
+        ///
+        /// Renames the team and sets its time zone and content retention window; send any subset. `time_zone` is an IANA name or null; `data_retention_days` is one of `retention_options` or null. Needs the owner or admin role.
+        pub fn update<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::TeamUpdate {
+            let inner = Request::new(self.client, Method::PATCH, "/team", &[]).json(body);
+            requests::TeamUpdate { inner }
+        }
+    }
+
+    /// The `team.invitations` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct TeamInvitations<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl TeamInvitations<'_> {
+        /// Invite someone to the team
+        ///
+        /// `POST /team/invitations`
+        ///
+        /// Records an invitation for the address, mails it from BillionSend (the same email the dashboard sends) and answers with the link that accepts it, shown only here. The link expires in 72 hours; a team may start a limited number of invitations a day and a limited number of invitation emails an hour. Disposable addresses are refused. Needs the owner or admin role.
+        pub fn create<B: serde::Serialize + ?Sized>(
+            &self,
+            body: &B,
+        ) -> requests::TeamInvitationsCreate {
+            let inner =
+                Request::new(self.client, Method::POST, "/team/invitations", &[]).json(body);
+            requests::TeamInvitationsCreate { inner }
+        }
+        /// List pending invitations
+        ///
+        /// `GET /team/invitations`
+        ///
+        /// The invitations nobody has accepted yet. The accept link is shown once, when the invitation is created, never here. Needs the owner or admin role.
+        pub fn list(&self) -> requests::TeamInvitationsList {
+            let inner = Request::new(self.client, Method::GET, "/team/invitations", &[]);
+            requests::TeamInvitationsList { inner }
+        }
+        /// Revoke an invitation
+        ///
+        /// `DELETE /team/invitations/{id}`
+        ///
+        /// Deletes a pending invitation: its link stops working and the address can be invited again. Needs the owner or admin role.
+        pub fn revoke(&self, id: impl AsRef<str>) -> requests::TeamInvitationsRevoke {
+            let inner = Request::new(
+                self.client,
+                Method::DELETE,
+                "/team/invitations/{id}",
+                &[("id", id.as_ref())],
+            );
+            requests::TeamInvitationsRevoke { inner }
+        }
+        /// Send an invitation again
+        ///
+        /// `POST /team/invitations/{id}/send-again`
+        ///
+        /// Mails the invitation again and renews its expiry to 72 hours. Throttled: a couple of minutes between sends, five sends per invitation (past it, revoke and invite again), and the team's hourly invitation email budget. Needs the owner or admin role.
+        pub fn send_again(&self, id: impl AsRef<str>) -> requests::TeamInvitationsSendAgain {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/team/invitations/{id}/send-again",
+                &[("id", id.as_ref())],
+            );
+            requests::TeamInvitationsSendAgain { inner }
+        }
+    }
+
+    /// The `team.members` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct TeamMembers<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl TeamMembers<'_> {
+        /// List team members
+        ///
+        /// `GET /team/members`
+        ///
+        /// The people on the team with their roles, oldest member first.
+        pub fn list(&self) -> requests::TeamMembersList {
+            let inner = Request::new(self.client, Method::GET, "/team/members", &[]);
+            requests::TeamMembersList { inner }
+        }
+        /// Remove a member
+        ///
+        /// `DELETE /team/members/{user_id}`
+        ///
+        /// Takes the person off the team: their keys and grants here stop working, their assigned threads are released and the invitations they sent that nobody accepted are revoked. Only an owner removes an owner, and the team always keeps one. Needs the owner or admin role.
+        pub fn remove(&self, user_id: impl AsRef<str>) -> requests::TeamMembersRemove {
+            let inner = Request::new(
+                self.client,
+                Method::DELETE,
+                "/team/members/{user_id}",
+                &[("user_id", user_id.as_ref())],
+            );
+            requests::TeamMembersRemove { inner }
+        }
+        /// Change a member's role
+        ///
+        /// `PATCH /team/members/{user_id}`
+        ///
+        /// Admins manage every role but owner; only owners touch the owner role. The team always keeps an owner. Needs the owner or admin role.
+        pub fn update<B: serde::Serialize + ?Sized>(
+            &self,
+            user_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::TeamMembersUpdate {
+            let inner = Request::new(
+                self.client,
+                Method::PATCH,
+                "/team/members/{user_id}",
+                &[("user_id", user_id.as_ref())],
+            )
+            .json(body);
+            requests::TeamMembersUpdate { inner }
+        }
+    }
+
     /// The `templates` operations.
     #[derive(Debug, Clone, Copy)]
     pub struct Templates<'a> {
@@ -3017,6 +4005,12 @@ pub mod resources {
     }
 
     impl Templates<'_> {
+        /// The `templates.versions` operations.
+        pub fn versions(&self) -> TemplatesVersions<'_> {
+            TemplatesVersions {
+                client: self.client,
+            }
+        }
         /// Create a template
         ///
         /// `POST /templates`
@@ -3097,6 +4091,33 @@ pub mod resources {
             )
             .json(body);
             requests::TemplatesUpdate { inner }
+        }
+    }
+
+    /// The `templates.versions` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct TemplatesVersions<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl TemplatesVersions<'_> {
+        /// Restore a template's earlier version
+        ///
+        /// `POST /templates/{id}/versions/{version}/restore`
+        ///
+        /// BillionSend extension. Puts the template's content back to what one of its saved versions held (name, sender, subject, body, variables). It becomes the template's draft content: publish it with `POST /templates/{id}/publish` for sends to use it.
+        pub fn restore(
+            &self,
+            id: impl AsRef<str>,
+            version: impl AsRef<str>,
+        ) -> requests::TemplatesVersionsRestore {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/templates/{id}/versions/{version}/restore",
+                &[("id", id.as_ref()), ("version", version.as_ref())],
+            );
+            requests::TemplatesVersionsRestore { inner }
         }
     }
 
@@ -3346,6 +4367,20 @@ pub mod resources {
             .json(body);
             requests::WebhooksRotateSigningSecret { inner }
         }
+        /// Send a test event to a webhook
+        ///
+        /// `POST /webhooks/{id}/test`
+        ///
+        /// BillionSend extension. Posts a signed `email.sent` test event (`test: true`) to the endpoint now and answers with its outcome; the delivery is recorded like any other. Only ports 443 and 8443; ten test events a minute per team.
+        pub fn test(&self, id: impl AsRef<str>) -> requests::WebhooksTest {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/webhooks/{id}/test",
+                &[("id", id.as_ref())],
+            );
+            requests::WebhooksTest { inner }
+        }
         /// Update a webhook
         ///
         /// `PATCH /webhooks/{id}`
@@ -3467,6 +4502,46 @@ pub mod requests {
         Request, idempotent_builder, join_list, paginated_builder, request_builder,
     };
     use crate::sse::{INBOX_GONE_EVENTS, StreamOptions, stream_builder};
+
+    /// The request of [`agent.billing.cancel`](crate::resources::AgentBilling::cancel): `POST /agent/billing/cancel`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AgentBillingCancel {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AgentBillingCancel);
+
+    /// The request of [`agent.billing.get`](crate::resources::AgentBilling::get): `GET /agent/billing`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AgentBillingGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AgentBillingGet);
+
+    /// The request of [`agent.billing.payInvoice`](crate::resources::AgentBilling::pay_invoice): `POST /agent/billing/invoice`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AgentBillingPayInvoice {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AgentBillingPayInvoice);
+
+    /// The request of [`agent.billing.subscribe`](crate::resources::AgentBilling::subscribe): `POST /agent/billing/plan`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AgentBillingSubscribe {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AgentBillingSubscribe);
 
     /// The request of [`agent.claimEmail`](crate::resources::Agent::claim_email): `POST /agent/claim-email`.
     ///
@@ -3777,6 +4852,26 @@ pub mod requests {
     request_builder!(AutomationsRunsList);
     paginated_builder!(AutomationsRunsList);
 
+    /// The request of [`automations.runs.retry`](crate::resources::AutomationsRuns::retry): `POST /automations/{id}/runs/{run_id}/retry`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AutomationsRunsRetry {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AutomationsRunsRetry);
+
+    /// The request of [`automations.runs.retryFailed`](crate::resources::AutomationsRuns::retry_failed): `POST /automations/{id}/runs/retry-failed`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AutomationsRunsRetryFailed {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AutomationsRunsRetryFailed);
+
     /// The request of [`automations.simulate`](crate::resources::Automations::simulate): `POST /automations/{id}/simulate`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -3816,6 +4911,113 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(AutomationsValidate);
+
+    /// The request of [`billing.addons.set`](crate::resources::BillingAddons::set): `PUT /billing/addons`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingAddonsSet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingAddonsSet);
+
+    /// The request of [`billing.get`](crate::resources::Billing::get): `GET /billing`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingGet);
+
+    /// The request of [`billing.invoices.list`](crate::resources::BillingInvoices::list): `GET /billing/invoices`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingInvoicesList {
+        pub(crate) inner: Request,
+    }
+    impl BillingInvoicesList {
+        /// Invoices per page, newest first
+        ///
+        /// The `limit` query parameter.
+        pub fn limit(mut self, value: i64) -> Self {
+            self.inner.set_query("limit", value.to_string());
+            self
+        }
+        /// An invoice id: the page that follows it
+        ///
+        /// The `after` query parameter.
+        pub fn after(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("after", value.into());
+            self
+        }
+    }
+    request_builder!(BillingInvoicesList);
+    paginated_builder!(BillingInvoicesList);
+
+    /// The request of [`billing.overage.set`](crate::resources::BillingOverage::set): `PUT /billing/overage`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingOverageSet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingOverageSet);
+
+    /// The request of [`billing.plan.change`](crate::resources::BillingPlan::change): `POST /billing/plan`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingPlanChange {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingPlanChange);
+
+    /// The request of [`billing.plans.list`](crate::resources::BillingPlans::list): `GET /billing/plans`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingPlansList {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingPlansList);
+
+    /// The request of [`billing.portal.create`](crate::resources::BillingPortal::create): `POST /billing/portal`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingPortalCreate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingPortalCreate);
+
+    /// The request of [`billing.subscription.cancel`](crate::resources::BillingSubscription::cancel): `POST /billing/cancel`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingSubscriptionCancel {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingSubscriptionCancel);
+
+    /// The request of [`billing.subscription.resume`](crate::resources::BillingSubscription::resume): `POST /billing/resume`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BillingSubscriptionResume {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BillingSubscriptionResume);
 
     /// The request of [`brand.get`](crate::resources::Brand::get): `GET /brand`.
     ///
@@ -4069,6 +5271,16 @@ pub mod requests {
     request_builder!(BroadcastsList);
     paginated_builder!(BroadcastsList);
 
+    /// The request of [`broadcasts.pause`](crate::resources::Broadcasts::pause): `POST /broadcasts/{id}/pause`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BroadcastsPause {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BroadcastsPause);
+
     /// The request of [`broadcasts.recipients`](crate::resources::Broadcasts::recipients): `GET /broadcasts/{id}/recipients`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -4124,6 +5336,16 @@ pub mod requests {
     request_builder!(BroadcastsRecipients);
     paginated_builder!(BroadcastsRecipients);
 
+    /// The request of [`broadcasts.resume`](crate::resources::Broadcasts::resume): `POST /broadcasts/{id}/resume`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BroadcastsResume {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BroadcastsResume);
+
     /// The request of [`broadcasts.send`](crate::resources::Broadcasts::send): `POST /broadcasts/{id}/send`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -4133,6 +5355,26 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(BroadcastsSend);
+
+    /// The request of [`broadcasts.test`](crate::resources::Broadcasts::test): `POST /broadcasts/{id}/test`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BroadcastsTest {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BroadcastsTest);
+
+    /// The request of [`broadcasts.unschedule`](crate::resources::Broadcasts::unschedule): `POST /broadcasts/{id}/unschedule`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct BroadcastsUnschedule {
+        pub(crate) inner: Request,
+    }
+    request_builder!(BroadcastsUnschedule);
 
     /// The request of [`broadcasts.update`](crate::resources::Broadcasts::update): `PATCH /broadcasts/{id}`.
     ///
@@ -4538,6 +5780,16 @@ pub mod requests {
     }
     request_builder!(ContactsTopicsUpdate);
 
+    /// The request of [`contacts.unreachable.remove`](crate::resources::ContactsUnreachable::remove): `POST /contacts/unreachable/delete`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct ContactsUnreachableRemove {
+        pub(crate) inner: Request,
+    }
+    request_builder!(ContactsUnreachableRemove);
+
     /// The request of [`contacts.update`](crate::resources::Contacts::update): `PATCH /contacts/{id}`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -4588,6 +5840,16 @@ pub mod requests {
     }
     request_builder!(DomainsClaimsVerify);
 
+    /// The request of [`domains.connect`](crate::resources::Domains::connect): `GET /domains/{id}/connect`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct DomainsConnect {
+        pub(crate) inner: Request,
+    }
+    request_builder!(DomainsConnect);
+
     /// The request of [`domains.create`](crate::resources::Domains::create): `POST /domains`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -4607,6 +5869,16 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(DomainsDelete);
+
+    /// The request of [`domains.forge.enable`](crate::resources::DomainsForge::enable): `POST /domains/{id}/forge`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct DomainsForgeEnable {
+        pub(crate) inner: Request,
+    }
+    request_builder!(DomainsForgeEnable);
 
     /// The request of [`domains.get`](crate::resources::Domains::get): `GET /domains/{id}`.
     ///
@@ -5170,6 +6442,20 @@ pub mod requests {
             self.inner.set_query("since", value.into());
             self
         }
+        /// Only mail received at or after this ISO 8601 date (the start of that UTC day) or datetime
+        ///
+        /// The `start_date` query parameter.
+        pub fn start_date(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("start_date", value.into());
+            self
+        }
+        /// Only mail received at or before this ISO 8601 datetime; a date alone means the end of that UTC day
+        ///
+        /// The `end_date` query parameter.
+        pub fn end_date(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("end_date", value.into());
+            self
+        }
         /// BillionSend extension: only mail delivered into this inbox, by inbox ID or email address (as in the /inboxes/{inbox_id} paths)
         ///
         /// The `inbox_id` query parameter.
@@ -5295,6 +6581,26 @@ pub mod requests {
     }
     request_builder!(EventsGet);
 
+    /// The request of [`events.inbox.replay`](crate::resources::EventsInbox::replay): `POST /events/inbox/{id}/replay`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct EventsInboxReplay {
+        pub(crate) inner: Request,
+    }
+    request_builder!(EventsInboxReplay);
+
+    /// The request of [`events.inbox.replayDead`](crate::resources::EventsInbox::replay_dead): `POST /events/inbox/replay-dead`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct EventsInboxReplayDead {
+        pub(crate) inner: Request,
+    }
+    request_builder!(EventsInboxReplayDead);
+
     /// The request of [`events.list`](crate::resources::Events::list): `GET /events`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -5359,6 +6665,26 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(EventsUpdate);
+
+    /// The request of [`exports.create`](crate::resources::Exports::create): `POST /exports`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct ExportsCreate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(ExportsCreate);
+
+    /// The request of [`exports.get`](crate::resources::Exports::get): `GET /exports/{id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct ExportsGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(ExportsGet);
 
     /// The request of [`inboxes.agent.get`](crate::resources::InboxesAgent::get): `GET /inboxes/{inbox_id}/agent`.
     ///
@@ -5575,6 +6901,56 @@ pub mod requests {
     }
     stream_builder!(InboxesEventsStreamInbox, INBOX_GONE_EVENTS);
 
+    /// The request of [`inboxes.filters.set`](crate::resources::InboxesFilters::set): `PUT /inboxes/{inbox_id}/filters`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesFiltersSet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesFiltersSet);
+
+    /// The request of [`inboxes.forwardAddresses.create`](crate::resources::InboxesForwardAddresses::create): `POST /inboxes/{inbox_id}/forward-addresses`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesForwardAddressesCreate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesForwardAddressesCreate);
+
+    /// The request of [`inboxes.forwardAddresses.delete`](crate::resources::InboxesForwardAddresses::delete): `DELETE /inboxes/{inbox_id}/forward-addresses/{address_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesForwardAddressesDelete {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesForwardAddressesDelete);
+
+    /// The request of [`inboxes.forwardAddresses.list`](crate::resources::InboxesForwardAddresses::list): `GET /inboxes/{inbox_id}/forward-addresses`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesForwardAddressesList {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesForwardAddressesList);
+
+    /// The request of [`inboxes.forwardAddresses.sendConfirmation`](crate::resources::InboxesForwardAddresses::send_confirmation): `POST /inboxes/{inbox_id}/forward-addresses/{address_id}/confirmation`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesForwardAddressesSendConfirmation {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesForwardAddressesSendConfirmation);
+
     /// The request of [`inboxes.get`](crate::resources::Inboxes::get): `GET /inboxes/{inbox_id}`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -5666,6 +7042,39 @@ pub mod requests {
     request_builder!(InboxesList);
     paginated_builder!(InboxesList);
 
+    /// The request of [`inboxes.messages.import`](crate::resources::InboxesMessages::import): `POST /inboxes/{inbox_id}/messages/import`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesMessagesImport {
+        pub(crate) inner: Request,
+    }
+    impl InboxesMessagesImport {
+        /// When the source mailbox received the message (ISO 8601). A time in the future counts as now.
+        ///
+        /// The `received_at` query parameter. Required.
+        pub fn received_at(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("received_at", value.into());
+            self
+        }
+        /// The source mailbox's id of the thread this message belonged to. Messages sent with the same key land in one thread of this inbox. Without it the message is threaded by its References and In-Reply-To headers.
+        ///
+        /// The `thread_key` query parameter.
+        pub fn thread_key(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("thread_key", value.into());
+            self
+        }
+        /// Whether the source mailbox had the message read (default false).
+        ///
+        /// The `read` query parameter.
+        pub fn read(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("read", value.into());
+            self
+        }
+    }
+    request_builder!(InboxesMessagesImport);
+
     /// The request of [`inboxes.quarantine.list`](crate::resources::InboxesQuarantine::list): `GET /inboxes/{inbox_id}/quarantine`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -5740,6 +7149,16 @@ pub mod requests {
     }
     request_builder!(InboxesSend);
     idempotent_builder!(InboxesSend);
+
+    /// The request of [`inboxes.threads.assign`](crate::resources::InboxesThreads::assign): `PUT /inboxes/{inbox_id}/threads/{thread_id}/assignee`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesThreadsAssign {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesThreadsAssign);
 
     /// The request of [`inboxes.threads.delete`](crate::resources::InboxesThreads::delete): `DELETE /inboxes/{inbox_id}/threads/{thread_id}`.
     ///
@@ -6077,6 +7496,16 @@ pub mod requests {
     }
     request_builder!(InboxesUpdate);
 
+    /// The request of [`inboxes.webhook.set`](crate::resources::InboxesWebhook::set): `PUT /inboxes/{inbox_id}/webhook`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesWebhookSet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesWebhookSet);
+
     /// The request of [`logs.get`](crate::resources::Logs::get): `GET /logs/{id}`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -6120,6 +7549,56 @@ pub mod requests {
     }
     request_builder!(LogsList);
     paginated_builder!(LogsList);
+
+    /// The request of [`notifications.addresses.add`](crate::resources::NotificationsAddresses::add): `POST /notifications/addresses`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct NotificationsAddressesAdd {
+        pub(crate) inner: Request,
+    }
+    request_builder!(NotificationsAddressesAdd);
+
+    /// The request of [`notifications.addresses.remove`](crate::resources::NotificationsAddresses::remove): `DELETE /notifications/addresses/{id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct NotificationsAddressesRemove {
+        pub(crate) inner: Request,
+    }
+    request_builder!(NotificationsAddressesRemove);
+
+    /// The request of [`notifications.addresses.sendAgain`](crate::resources::NotificationsAddresses::send_again): `POST /notifications/addresses/{id}/send-again`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct NotificationsAddressesSendAgain {
+        pub(crate) inner: Request,
+    }
+    request_builder!(NotificationsAddressesSendAgain);
+
+    /// The request of [`notifications.get`](crate::resources::Notifications::get): `GET /notifications`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct NotificationsGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(NotificationsGet);
+
+    /// The request of [`notifications.preferences.set`](crate::resources::NotificationsPreferences::set): `PUT /notifications/preferences`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct NotificationsPreferencesSet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(NotificationsPreferencesSet);
 
     /// The request of [`oauthGrants.list`](crate::resources::OauthGrants::list): `GET /oauth/grants`.
     ///
@@ -6378,6 +7857,96 @@ pub mod requests {
     request_builder!(SuppressionsList);
     paginated_builder!(SuppressionsList);
 
+    /// The request of [`team.get`](crate::resources::Team::get): `GET /team`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamGet);
+
+    /// The request of [`team.invitations.create`](crate::resources::TeamInvitations::create): `POST /team/invitations`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamInvitationsCreate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamInvitationsCreate);
+
+    /// The request of [`team.invitations.list`](crate::resources::TeamInvitations::list): `GET /team/invitations`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamInvitationsList {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamInvitationsList);
+
+    /// The request of [`team.invitations.revoke`](crate::resources::TeamInvitations::revoke): `DELETE /team/invitations/{id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamInvitationsRevoke {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamInvitationsRevoke);
+
+    /// The request of [`team.invitations.sendAgain`](crate::resources::TeamInvitations::send_again): `POST /team/invitations/{id}/send-again`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamInvitationsSendAgain {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamInvitationsSendAgain);
+
+    /// The request of [`team.members.list`](crate::resources::TeamMembers::list): `GET /team/members`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamMembersList {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamMembersList);
+
+    /// The request of [`team.members.remove`](crate::resources::TeamMembers::remove): `DELETE /team/members/{user_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamMembersRemove {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamMembersRemove);
+
+    /// The request of [`team.members.update`](crate::resources::TeamMembers::update): `PATCH /team/members/{user_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamMembersUpdate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamMembersUpdate);
+
+    /// The request of [`team.update`](crate::resources::Team::update): `PATCH /team`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TeamUpdate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TeamUpdate);
+
     /// The request of [`templates.create`](crate::resources::Templates::create): `POST /templates`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -6471,6 +8040,16 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(TemplatesUpdate);
+
+    /// The request of [`templates.versions.restore`](crate::resources::TemplatesVersions::restore): `POST /templates/{id}/versions/{version}/restore`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TemplatesVersionsRestore {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TemplatesVersionsRestore);
 
     /// The request of [`topics.create`](crate::resources::Topics::create): `POST /topics`.
     ///
@@ -6842,6 +8421,16 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(WebhooksRotateSigningSecret);
+
+    /// The request of [`webhooks.test`](crate::resources::Webhooks::test): `POST /webhooks/{id}/test`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct WebhooksTest {
+        pub(crate) inner: Request,
+    }
+    request_builder!(WebhooksTest);
 
     /// The request of [`webhooks.update`](crate::resources::Webhooks::update): `PATCH /webhooks/{id}`.
     ///

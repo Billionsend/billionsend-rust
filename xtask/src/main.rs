@@ -388,16 +388,34 @@ struct FormBody {
     fields: Vec<FormField>,
 }
 
+/// The media type of a body that is the raw bytes of one file (a string in
+/// binary format, such as `message/rfc822`), which is sent as it is.
+fn raw_body(document: &Value, op: &Operation<'_>) -> Option<String> {
+    let content = op.spec.get("requestBody")?["content"]
+        .as_object()
+        .expect("request content");
+    let mut media = content
+        .iter()
+        .filter(|(m, _)| !matches!(m.as_str(), "application/json" | "multipart/form-data"));
+    let (media_type, media_object) = media.next()?;
+    assert!(
+        media.next().is_none() && content.len() == 1,
+        "{}: a raw body beside other request media types",
+        op.id
+    );
+    let schema = deref(document, &media_object["schema"]);
+    assert!(
+        schema["type"] == "string" && schema["format"] == "binary",
+        "{}: unhandled request media type {media_type}",
+        op.id
+    );
+    Some(media_type.clone())
+}
+
 fn form_body(document: &Value, op: &Operation<'_>) -> Option<FormBody> {
     let content = op.spec.get("requestBody")?["content"]
         .as_object()
         .expect("request content");
-    if let Some(unknown) = content
-        .keys()
-        .find(|m| !matches!(m.as_str(), "application/json" | "multipart/form-data"))
-    {
-        panic!("{}: unhandled request media type {unknown}", op.id);
-    }
     let schema = deref(document, &content.get("multipart/form-data")?["schema"]);
     let mut file = None;
     let mut fields = Vec::new();
@@ -474,7 +492,8 @@ fn render(document: &Value) -> String {
         let params = path_params(op.path);
         let query = query_params(document, op);
         let form = form_body(document, op);
-        let has_body = form.is_none() && op.spec.contains_key("requestBody");
+        let raw = raw_body(document, op);
+        let has_body = form.is_none() && raw.is_none() && op.spec.contains_key("requestBody");
         let headers: Vec<String> = op
             .spec
             .get("parameters")
@@ -533,6 +552,13 @@ fn render(document: &Value) -> String {
                 "    ",
             ));
         }
+        if let Some(media_type) = &raw {
+            m.push_str("    ///\n");
+            let _ = writeln!(
+                m,
+                "    /// `body`: the bytes of the request, sent as `{media_type}`: a `Vec<u8>`, `String`, `&'static [u8]`, `&'static str` or [`Bytes`](bytes::Bytes)."
+            );
+        }
         let mut args = Vec::new();
         let mut generics = Vec::new();
         for p in &params {
@@ -541,6 +567,9 @@ fn render(document: &Value) -> String {
         if has_body {
             generics.push("B: serde::Serialize + ?Sized".to_owned());
             args.push("body: &B".to_owned());
+        }
+        if raw.is_some() {
+            args.push("body: impl Into<bytes::Bytes>".to_owned());
         }
         if let Some(form) = &form {
             args.push(format!(
@@ -571,6 +600,9 @@ fn render(document: &Value) -> String {
         );
         if has_body {
             m.push_str(".json(body)");
+        }
+        if let Some(media_type) = &raw {
+            let _ = write!(m, ".raw_body(body.into(), \"{media_type}\")");
         }
         if let Some(form) = &form {
             let _ = write!(

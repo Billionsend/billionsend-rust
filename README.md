@@ -2,7 +2,7 @@
 
 The official Rust client for the [BillionSend](https://billionsend.com) email API: send email, run inboxes for people and agents, stream inbox events, verify webhooks, and manage domains, contacts, broadcasts and automations.
 
-- Every API operation (193), one method each, named after the operation in the BillionSend OpenAPI document.
+- Every API operation (243), one method each, named after the operation in the BillionSend OpenAPI document.
 - Answers as `serde_json::Value`, or any type you deserialise them into with `.json::<T>()`. Request bodies are anything that implements `serde::Serialize`.
 - Errors as one enum, a variant per kind, each with the status, the API's error name, the message and the request id.
 - Safe sends: every send carries an `Idempotency-Key`, so retries after a timeout never send twice.
