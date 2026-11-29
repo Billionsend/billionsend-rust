@@ -16,6 +16,9 @@ pub struct ErrorDetails {
     pub request_id: Option<String>,
     /// For a 429 or a 5xx, the server's `retry-after` hint in seconds, when it sent one.
     pub retry_after: Option<f64>,
+    /// The headers of the answer that failed, with lower-case names; empty when there was
+    /// no HTTP answer. An x402 payment challenge is the `payment-required` header of a 402.
+    pub headers: Vec<(String, String)>,
 }
 
 impl ErrorDetails {
@@ -26,6 +29,7 @@ impl ErrorDetails {
             message: message.into(),
             request_id: None,
             retry_after: None,
+            headers: Vec::new(),
         }
     }
 }
@@ -115,6 +119,40 @@ impl Error {
         self.details().retry_after
     }
 
+    /// A header of the answer that failed (the name in any case), `None` without such a header
+    /// or without an HTTP answer. The x402 challenge of a 402 is `header("payment-required")`.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let name = name.to_ascii_lowercase();
+        self.details()
+            .headers
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Keeps the failed answer's headers on the error.
+    pub(crate) fn with_headers(mut self, headers: &reqwest::header::HeaderMap) -> Self {
+        let kept: Vec<(String, String)> = headers
+            .iter()
+            .filter_map(|(n, v)| Some((n.as_str().to_owned(), v.to_str().ok()?.to_owned())))
+            .collect();
+        match &mut self {
+            Error::Validation(d)
+            | Error::Authentication(d)
+            | Error::PermissionDenied(d)
+            | Error::NotFound(d)
+            | Error::Conflict(d)
+            | Error::RateLimit(d)
+            | Error::Server(d)
+            | Error::Api(d)
+            | Error::Connection(d)
+            | Error::Timeout(d)
+            | Error::WebhookVerification(d)
+            | Error::Application(d) => d.headers = kept,
+        }
+        self
+    }
+
     pub(crate) fn application(message: impl Into<String>) -> Self {
         Error::Application(ErrorDetails::application(message))
     }
@@ -183,6 +221,7 @@ impl Error {
             message,
             request_id,
             retry_after: None,
+            headers: Vec::new(),
         };
         match status {
             400 | 422 => Error::Validation(details),

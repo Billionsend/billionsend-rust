@@ -458,7 +458,7 @@ fn form_body(document: &Value, op: &Operation<'_>) -> Option<FormBody> {
     })
 }
 
-const RESERVED_SETTERS: [&str; 11] = [
+const RESERVED_SETTERS: [&str; 12] = [
     "header",
     "timeout",
     "max_retries",
@@ -469,6 +469,7 @@ const RESERVED_SETTERS: [&str; 11] = [
     "last_event_id",
     "reconnect",
     "batch_validation",
+    "if_match",
     "idle_timeout",
 ];
 
@@ -506,9 +507,10 @@ fn render(document: &Value) -> String {
             .collect();
         let idempotent = headers.iter().any(|h| h == "idempotency-key");
         let batch_validation = headers.iter().any(|h| h == "x-batch-validation");
+        let if_match = headers.iter().any(|h| h == "if-match");
         let unknown: Vec<&String> = headers
             .iter()
-            .filter(|h| *h != "idempotency-key" && *h != "x-batch-validation")
+            .filter(|h| *h != "idempotency-key" && *h != "x-batch-validation" && *h != "if-match")
             .collect();
         assert!(
             unknown.is_empty(),
@@ -672,7 +674,7 @@ fn render(document: &Value) -> String {
             .filter(|q| !(stream && q.name == "last_event_id"))
             .collect();
         let fields: &[FormField] = form.as_ref().map_or(&[], |f| &f.fields);
-        if !setters.is_empty() || !fields.is_empty() || batch_validation {
+        if !setters.is_empty() || !fields.is_empty() || batch_validation || if_match {
             let _ = writeln!(r, "impl {builder} {{");
             for q in setters {
                 assert!(
@@ -736,6 +738,10 @@ fn render(document: &Value) -> String {
             if batch_validation {
                 r.push_str("    /// The `x-batch-validation` header: `strict` (the default) refuses the whole batch when one item is invalid; `permissive` accepts the valid items and reports the others.\n");
                 r.push_str("    pub fn batch_validation(mut self, mode: impl Into<String>) -> Self {\n        self.inner.set_header(\"x-batch-validation\", mode);\n        self\n    }\n");
+            }
+            if if_match {
+                r.push_str("    /// The `If-Match` header: the etag you read; the change applies only while the resource still has it (412 otherwise).\n");
+                r.push_str("    pub fn if_match(mut self, etag: impl Into<String>) -> Self {\n        self.inner.set_header(\"If-Match\", etag);\n        self\n    }\n");
             }
             r.push_str("}\n");
         }

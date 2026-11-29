@@ -235,6 +235,29 @@ fn calls() -> Vec<(&'static str, &'static str, Call)> {
         ("PATCH", "/inboxes/{inbox_id}/threads/{thread_id}") => c.inboxes().threads().update(INBOX, ID, &b),
         ("PATCH", "/inboxes/{inbox_id}") => c.inboxes().update(INBOX, &b),
         ("PUT", "/inboxes/{inbox_id}/webhook") => c.inboxes().webhook().set(INBOX, &b),
+        ("POST", "/pods") => c.pods().create(&b),
+        ("GET", "/pods") => c.pods().list().limit(5).client_id("customer-7"),
+        ("GET", "/pods/{pod_id}") => c.pods().get(ID),
+        ("PATCH", "/pods/{pod_id}") => c.pods().update(ID, &b),
+        ("DELETE", "/pods/{pod_id}") => c.pods().delete(ID),
+        ("GET", "/pods/{pod_id}/usage") => c.pods().usage().get(ID),
+        ("GET", "/agent/wallet") => c.agent().wallet().get(),
+        ("POST", "/agent/wallet/topup") => c.agent().wallet().topup(&b).header("PAYMENT-SIGNATURE", "signed"),
+        ("POST", "/templates/ai/draft") => c.templates().ai().draft(&b),
+        ("POST", "/templates/ai/review") => c.templates().ai().review(&b),
+        ("GET", "/inboxes/{inbox_id}/identity") => c.inboxes().identity().get(INBOX),
+        ("PATCH", "/inboxes/{inbox_id}/identity") => c.inboxes().identity().update(INBOX, &b),
+        ("POST", "/inboxes/{inbox_id}/identity/authorize") => c.inboxes().identity().authorize(INBOX, &b),
+        ("GET", "/inboxes/{inbox_id}/calendar") => c.inboxes().calendar().get(INBOX),
+        ("PATCH", "/inboxes/{inbox_id}/calendar") => c.inboxes().calendar().update(INBOX, &b).if_match("\"v3\""),
+        ("GET", "/inboxes/{inbox_id}/calendar/events") => c.inboxes().calendar().list_events(INBOX).limit(5).page_token("next"),
+        ("POST", "/inboxes/{inbox_id}/calendar/events") => c.inboxes().calendar().create_event(INBOX, &b),
+        ("GET", "/inboxes/{inbox_id}/calendar/agenda") => c.inboxes().calendar().get_agenda(INBOX).after("2026-12-01T00:00:00Z").before("2026-12-08T00:00:00Z"),
+        ("GET", "/inboxes/{inbox_id}/calendar/events/{event_id}") => c.inboxes().calendar().get_event(INBOX, ID),
+        ("PATCH", "/inboxes/{inbox_id}/calendar/events/{event_id}") => c.inboxes().calendar().update_event(INBOX, ID, &b).if_match("\"v3\""),
+        ("DELETE", "/inboxes/{inbox_id}/calendar/events/{event_id}") => c.inboxes().calendar().delete_event(INBOX, ID).send_invites("true").if_match("\"v3\""),
+        ("GET", "/inboxes/{inbox_id}/calendar/events/{event_id}/instances") => c.inboxes().calendar().list_event_instances(INBOX, ID).limit(10),
+        ("POST", "/inboxes/{inbox_id}/calendar/events/{event_id}/respond") => c.inboxes().calendar().respond_to_event(INBOX, ID, &b).if_match("\"v3\""),
         ("GET", "/logs/{id}") => c.logs().get(ID),
         ("GET", "/logs") => c.logs().list(),
         ("POST", "/notifications/addresses") => c.notifications().addresses().add(&b),
@@ -309,7 +332,7 @@ fn the_table_names_every_operation_once() {
     let unique: BTreeSet<(String, String)> = table.iter().cloned().collect();
     assert_eq!(unique.len(), table.len(), "an operation is listed twice");
     assert_eq!(unique, operation_keys());
-    assert_eq!(table.len(), 243);
+    assert_eq!(table.len(), 266);
 }
 
 async fn run_all(minimal: bool) {

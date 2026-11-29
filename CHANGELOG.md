@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 (2026-11-29)
+
+The OpenAPI snapshot follows the published document (266 operations, up from 243).
+
+- New operations: `pods()` (`create`, `list` with the `client_id` filter, `get`, `update`, `delete`, `usage().get`); `agent().wallet()` (`get`, `topup`) for an account a crypto wallet opened, where `topup` takes no API key; `templates().ai()` (`draft`, `review`); `inboxes().calendar()` (`get`, `update`, `list_events`, `create_event`, `get_agenda`, `get_event`, `update_event`, `delete_event`, `list_event_instances`, `respond_to_event`; the writes take `.if_match(..)`, sent as `If-Match`); `inboxes().identity()` (`get`, `update`, `authorize`).
+- `pod_id` goes in the create requests of domains, claims, API keys, webhooks and inboxes and in their lists' query (`.pod_id(..)`); `inboxes().threads().search(..)` takes `.mode(..)`.
+- `Error::header(name)` and `ErrorDetails::headers` carry the failed answer's headers (lower-case names), so the x402 challenge of a 402 (`payment-required`) can be read. `ErrorDetails` has a new field: build one with `..ErrorDetails::application(..)` or add `headers: Vec::new()`.
+- The generator adds an `if_match` setter to the operations that declare an `If-Match` header.
+- README: sections for the wallet, pods, the calendar, the AI editor and semantic search, and the test addresses; each is compiled as a doc test.
+
 ## 0.4.0 (2026-11-29)
 
 The OpenAPI snapshot follows the published document (243 operations, up from 193).

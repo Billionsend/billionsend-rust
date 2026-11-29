@@ -123,3 +123,29 @@ async fn a_5xx_carries_retry_after_too() {
     assert!(matches!(error, Error::Server(_)));
     assert_eq!(error.retry_after(), Some(7.0));
 }
+
+#[tokio::test]
+async fn a_failed_answer_keeps_its_headers() {
+    let mock = ContractMock::start().await;
+    mock.error(
+        "POST",
+        "/agent/wallet/topup",
+        402,
+        "payment_required",
+        "Pay",
+    )
+    .header("payment-required", "challenge");
+    let error = mock
+        .builder()
+        .max_retries(0)
+        .build()
+        .unwrap()
+        .agent()
+        .wallet()
+        .topup(&serde_json::json!({ "amount": 5 }))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status_code(), Some(402));
+    assert_eq!(error.header("PAYMENT-REQUIRED"), Some("challenge"));
+    assert_eq!(error.header("x-missing"), None);
+}

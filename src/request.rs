@@ -400,6 +400,7 @@ impl Request {
             header_str(&answer.headers, "x-request-id"),
             header_str(&answer.headers, "retry-after").as_deref(),
         )
+        .with_headers(&answer.headers)
     }
 
     /// Sends the request, retrying what is safe to retry, and returns the 2xx answer.

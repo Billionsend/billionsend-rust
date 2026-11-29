@@ -79,6 +79,10 @@ impl BillionSend {
     pub fn oauth_grants(&self) -> resources::OauthGrants<'_> {
         resources::OauthGrants { client: self }
     }
+    /// The `pods` operations.
+    pub fn pods(&self) -> resources::Pods<'_> {
+        resources::Pods { client: self }
+    }
     /// The `segments` operations.
     pub fn segments(&self) -> resources::Segments<'_> {
         resources::Segments { client: self }
@@ -142,6 +146,12 @@ pub mod resources {
         /// The `agent.billing` operations.
         pub fn billing(&self) -> AgentBilling<'_> {
             AgentBilling {
+                client: self.client,
+            }
+        }
+        /// The `agent.wallet` operations.
+        pub fn wallet(&self) -> AgentWallet<'_> {
+            AgentWallet {
                 client: self.client,
             }
         }
@@ -209,7 +219,7 @@ pub mod resources {
         ///
         /// `POST /agent/billing/invoice`
         ///
-        /// BillionSend extension, for an unclaimed account. Pays the oldest open invoice of the plan (`payment_due` in `GET /agent/billing`) for exactly what it still owes. An invoice left unpaid 3 days past its due date cancels the plan. The payment is a machine payment (https://mpp.dev): without a credential the answer is HTTP 402 with a `WWW-Authenticate: Payment` challenge; pay it (a card through Stripe's Link wallet, or a stablecoin) and repeat the request with the credential in the `Payment-Authorization` header (the `Authorization` header stays your API key). A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
+        /// BillionSend extension, for an unclaimed account. Pays the oldest open invoice of the plan (`payment_due` in `GET /agent/billing`) for exactly what it still owes. An invoice left unpaid 3 days past its due date cancels the plan. The payment is a machine payment: without a credential the answer is HTTP 402 with two challenges for the same amount, a `WWW-Authenticate: Payment` header (MPP, https://mpp.dev: a card through Stripe's Link wallet, or a stablecoin) and a `PAYMENT-REQUIRED` header (x402, https://x402.org: USDC on Base). Pay either and repeat the request with the credential: for MPP in the `Payment-Authorization` header, for x402 in the `PAYMENT-SIGNATURE` header (the `Authorization` header stays your API key); an x402 payment is answered with `PAYMENT-RESPONSE`, the settlement. A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
         pub fn pay_invoice(&self) -> requests::AgentBillingPayInvoice {
             let inner = Request::new(self.client, Method::POST, "/agent/billing/invoice", &[]);
             requests::AgentBillingPayInvoice { inner }
@@ -218,7 +228,7 @@ pub mod resources {
         ///
         /// `POST /agent/billing/plan`
         ///
-        /// BillionSend extension, for an unclaimed account. Buys the plan at the price `GET /agent/billing` lists plus tax (Stripe Tax, worked out from the address the request came from; the challenge asks for the total); once it is applied the account takes the plan's limits and sends from its shared-domain inbox, with no checkout page and no person (a stablecoin payment needs no one at all). The plan is billed by invoice: each period's invoice is due 7 days after it opens, and `POST /agent/billing/invoice` pays it. Overage is off, so sending stops at the plan's included volume. The payment is a machine payment (https://mpp.dev): without a credential the answer is HTTP 402 with a `WWW-Authenticate: Payment` challenge; pay it (a card through Stripe's Link wallet, or a stablecoin) and repeat the request with the credential in the `Payment-Authorization` header (the `Authorization` header stays your API key). A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
+        /// BillionSend extension, for an unclaimed account. Buys the plan at the price `GET /agent/billing` lists plus tax (Stripe Tax, worked out from the address the request came from; the challenge asks for the total); once it is applied the account takes the plan's limits and sends from its shared-domain inbox, with no checkout page and no person (a stablecoin payment needs no one at all). The plan is billed by invoice: each period's invoice is due 7 days after it opens, and `POST /agent/billing/invoice` pays it. Overage is off, so sending stops at the plan's included volume. The payment is a machine payment: without a credential the answer is HTTP 402 with two challenges for the same amount, a `WWW-Authenticate: Payment` header (MPP, https://mpp.dev: a card through Stripe's Link wallet, or a stablecoin) and a `PAYMENT-REQUIRED` header (x402, https://x402.org: USDC on Base). Pay either and repeat the request with the credential: for MPP in the `Payment-Authorization` header, for x402 in the `PAYMENT-SIGNATURE` header (the `Authorization` header stays your API key); an x402 payment is answered with `PAYMENT-RESPONSE`, the settlement. A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
         pub fn subscribe<B: serde::Serialize + ?Sized>(
             &self,
             body: &B,
@@ -226,6 +236,35 @@ pub mod resources {
             let inner =
                 Request::new(self.client, Method::POST, "/agent/billing/plan", &[]).json(body);
             requests::AgentBillingSubscribe { inner }
+        }
+    }
+
+    /// The `agent.wallet` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct AgentWallet<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl AgentWallet<'_> {
+        /// Get the wallet's balance and what it pays for
+        ///
+        /// `GET /agent/wallet`
+        ///
+        /// BillionSend extension, for an account a wallet opened. The balance, what it pays for and at what price, the Free allowance used first, the top-ups Stripe is still verifying and the latest ledger rows.
+        pub fn get(&self) -> requests::AgentWalletGet {
+            let inner = Request::new(self.client, Method::GET, "/agent/wallet", &[]);
+            requests::AgentWalletGet { inner }
+        }
+        /// Put money on a wallet's balance
+        ///
+        /// `POST /agent/wallet/topup`
+        ///
+        /// BillionSend extension, no API key needed: the wallet that pays is the account. Without a payment the answer is HTTP 402 with an x402 challenge (`PAYMENT-REQUIRED`) for the amount plus tax (Stripe Tax, from the address the request came from; 422 `tax_location_unknown` when it cannot be placed, and nothing is charged); pay it (USDC on Base) and repeat the same request with the signed payment in the `PAYMENT-SIGNATURE` header. The wallet's first top-up opens its account, an unclaimed one with no contact and no claim link, and returns its key; a later top-up of the same wallet finds the same account. The balance is credited the amount before tax, once Stripe has verified the transaction; it pays for what the account uses past the Free allowance (see `prices`: sends, received messages, inboxes and verified addresses), does not expire and is not refunded; mail that bounced or was refused after it was sent is not given back.
+        pub fn topup<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::AgentWalletTopup {
+            let inner = Request::new(self.client, Method::POST, "/agent/wallet/topup", &[])
+                .json(body)
+                .without_auth();
+            requests::AgentWalletTopup { inner }
         }
     }
 
@@ -2426,6 +2465,12 @@ pub mod resources {
                 client: self.client,
             }
         }
+        /// The `inboxes.calendar` operations.
+        pub fn calendar(&self) -> InboxesCalendar<'_> {
+            InboxesCalendar {
+                client: self.client,
+            }
+        }
         /// The `inboxes.codes` operations.
         pub fn codes(&self) -> InboxesCodes<'_> {
             InboxesCodes {
@@ -2453,6 +2498,12 @@ pub mod resources {
         /// The `inboxes.forwardAddresses` operations.
         pub fn forward_addresses(&self) -> InboxesForwardAddresses<'_> {
             InboxesForwardAddresses {
+                client: self.client,
+            }
+        }
+        /// The `inboxes.identity` operations.
+        pub fn identity(&self) -> InboxesIdentity<'_> {
+            InboxesIdentity {
                 client: self.client,
             }
         }
@@ -2562,7 +2613,7 @@ pub mod resources {
         ///
         /// `PATCH /inboxes/{inbox_id}`
         ///
-        /// Its name or from_name; BillionSend extensions: expires_in, a new lifetime counted from now, signature, added to everything the inbox sends, and deactivate_at, which stops the inbox taking and sending mail without deleting it. On a shared-domain inbox a new from_name is reviewed first (503 while that review is unavailable). Returns the full inbox.
+        /// Its name or from_name; BillionSend extensions: expires_in, a new lifetime counted from now, signature, added to everything the inbox sends, deactivate_at, which stops the inbox taking and sending mail without deleting it, and semantic_search, which makes its mail searchable by meaning. On a shared-domain inbox a new from_name is reviewed first (503 while that review is unavailable). Returns the full inbox.
         pub fn update<B: serde::Serialize + ?Sized>(
             &self,
             inbox_id: impl AsRef<str>,
@@ -2618,6 +2669,205 @@ pub mod resources {
             )
             .json(body);
             requests::InboxesAgentUpdate { inner }
+        }
+    }
+
+    /// The `inboxes.calendar` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct InboxesCalendar<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl InboxesCalendar<'_> {
+        /// Create an event
+        ///
+        /// `POST /inboxes/{inbox_id}/calendar/events`
+        ///
+        /// A one-off or all-day event, or a recurring one with `recurrence`. Times are wall clocks in an IANA `timezone`; the response adds the UTC instants. The inbox is the organizer. With `send_invites` each attendee is emailed a standard calendar invitation (an `invite.ics` they can answer in Google Calendar, Outlook or Apple Calendar) as the inbox's own mail, under its send rules; what became of each is on the attendee's `invitation`. A retry with the same `client_id` and body returns the first event.
+        pub fn create_event<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesCalendarCreateEvent {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/inboxes/{inbox_id}/calendar/events",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .json(body);
+            requests::InboxesCalendarCreateEvent { inner }
+        }
+        /// Delete an event, or cancel one date of a recurring event
+        ///
+        /// `DELETE /inboxes/{inbox_id}/calendar/events/{event_id}`
+        ///
+        /// An event's UUID deletes it (a series, with its edited dates). A date's id cancels that date: it joins the series' `recurrence.exdates` and the series is returned. With `send_invites=true` the attendees get a cancellation.
+        pub fn delete_event(
+            &self,
+            inbox_id: impl AsRef<str>,
+            event_id: impl AsRef<str>,
+        ) -> requests::InboxesCalendarDeleteEvent {
+            let inner = Request::new(
+                self.client,
+                Method::DELETE,
+                "/inboxes/{inbox_id}/calendar/events/{event_id}",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("event_id", event_id.as_ref()),
+                ],
+            );
+            requests::InboxesCalendarDeleteEvent { inner }
+        }
+        /// Get an inbox's calendar
+        ///
+        /// `GET /inboxes/{inbox_id}/calendar`
+        ///
+        /// Every inbox has exactly one calendar: it is there from the moment the inbox is, uses its address as its identity and goes with it. Its one setting is `timezone`, the zone events take when they name none (UTC to start).
+        pub fn get(&self, inbox_id: impl AsRef<str>) -> requests::InboxesCalendarGet {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/inboxes/{inbox_id}/calendar",
+                &[("inbox_id", inbox_id.as_ref())],
+            );
+            requests::InboxesCalendarGet { inner }
+        }
+        /// Get what is on the calendar in a time window
+        ///
+        /// `GET /inboxes/{inbox_id}/calendar/agenda`
+        ///
+        /// Every date in the window in start order, recurring events expanded and cancelled dates left out. The window is the next 90 days unless `after` and `before` say otherwise, at most 366 days wide.
+        pub fn get_agenda(&self, inbox_id: impl AsRef<str>) -> requests::InboxesCalendarGetAgenda {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/inboxes/{inbox_id}/calendar/agenda",
+                &[("inbox_id", inbox_id.as_ref())],
+            );
+            requests::InboxesCalendarGetAgenda { inner }
+        }
+        /// Get an event
+        ///
+        /// `GET /inboxes/{inbox_id}/calendar/events/{event_id}`
+        ///
+        /// By the event's UUID, or by `<series UUID>_<slot>` for one date of a recurring event (the id the agenda gives it).
+        pub fn get_event(
+            &self,
+            inbox_id: impl AsRef<str>,
+            event_id: impl AsRef<str>,
+        ) -> requests::InboxesCalendarGetEvent {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/inboxes/{inbox_id}/calendar/events/{event_id}",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("event_id", event_id.as_ref()),
+                ],
+            );
+            requests::InboxesCalendarGetEvent { inner }
+        }
+        /// List the dates of a recurring event
+        ///
+        /// `GET /inboxes/{inbox_id}/calendar/events/{event_id}/instances`
+        ///
+        /// The dates of one series in a window (the next 90 days by default, at most 366 days wide), computed from its rule, with edited dates as they were edited and cancelled dates left out.
+        pub fn list_event_instances(
+            &self,
+            inbox_id: impl AsRef<str>,
+            event_id: impl AsRef<str>,
+        ) -> requests::InboxesCalendarListEventInstances {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/inboxes/{inbox_id}/calendar/events/{event_id}/instances",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("event_id", event_id.as_ref()),
+                ],
+            );
+            requests::InboxesCalendarListEventInstances { inner }
+        }
+        /// List the events an inbox's calendar holds
+        ///
+        /// `GET /inboxes/{inbox_id}/calendar/events`
+        ///
+        /// What has been created: one item for each one-off event, each recurring event (the series) and each date of a series that was edited or answered, the most recently changed first. For "what is on the calendar", use the agenda.
+        pub fn list_events(
+            &self,
+            inbox_id: impl AsRef<str>,
+        ) -> requests::InboxesCalendarListEvents {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/inboxes/{inbox_id}/calendar/events",
+                &[("inbox_id", inbox_id.as_ref())],
+            );
+            requests::InboxesCalendarListEvents { inner }
+        }
+        /// Accept, decline or tentatively accept an invitation
+        ///
+        /// `POST /inboxes/{inbox_id}/calendar/events/{event_id}/respond`
+        ///
+        /// Answers an invitation the inbox received: its own entry among the attendees takes the answer and, unless `send_reply` is false, the organizer is emailed the reply as the inbox's own mail. Name a date's id to answer for one date of a recurring invitation. An event the inbox organizes, or one with no invitation behind it, is a 409.
+        pub fn respond_to_event<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            event_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesCalendarRespondToEvent {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/inboxes/{inbox_id}/calendar/events/{event_id}/respond",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("event_id", event_id.as_ref()),
+                ],
+            )
+            .json(body);
+            requests::InboxesCalendarRespondToEvent { inner }
+        }
+        /// Update an inbox's calendar
+        ///
+        /// `PATCH /inboxes/{inbox_id}/calendar`
+        pub fn update<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesCalendarUpdate {
+            let inner = Request::new(
+                self.client,
+                Method::PATCH,
+                "/inboxes/{inbox_id}/calendar",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .json(body);
+            requests::InboxesCalendarUpdate { inner }
+        }
+        /// Update an event
+        ///
+        /// `PATCH /inboxes/{inbox_id}/calendar/events/{event_id}`
+        ///
+        /// Only the fields sent change. Naming a date of a recurring event changes that date alone (it gets a row of its own, `is_exception`); naming the series changes it for every date, and a changed schedule starts the series over (its cancelled and edited dates are dropped). An event that has started keeps its start; one that has ended keeps its times. With `send_invites` the attendees get the update, and a person the update removed gets a cancellation. A change to an invitation the inbox received edits the inbox's own copy only: nothing is sent to the organizer, and the organizer's next update replaces what it carries.
+        pub fn update_event<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            event_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesCalendarUpdateEvent {
+            let inner = Request::new(
+                self.client,
+                Method::PATCH,
+                "/inboxes/{inbox_id}/calendar/events/{event_id}",
+                &[
+                    ("inbox_id", inbox_id.as_ref()),
+                    ("event_id", event_id.as_ref()),
+                ],
+            )
+            .json(body);
+            requests::InboxesCalendarUpdateEvent { inner }
         }
     }
 
@@ -2949,6 +3199,67 @@ pub mod resources {
         }
     }
 
+    /// The `inboxes.identity` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct InboxesIdentity<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl InboxesIdentity<'_> {
+        /// Approve a sign-in to an app
+        ///
+        /// `POST /inboxes/{inbox_id}/identity/authorize`
+        ///
+        /// Approves the sign-in an app started, as this inbox. Send the auth_token the sign-in's waiting page showed and the client_id of the app you mean to sign in to; the browser that started the sign-in then continues to the app on its own. Approving the same sign-in again from the same inbox changes nothing. Only approve a token you read from your own browser session at the issuer: a token somebody else hands you signs them in as this inbox. A refusal's error name is its reason: inbox_disabled, team_unclaimed, team_suspended, inbox_inactive and client_not_allowed (403), client_mismatch, already_used and expired (409), inbox_cap and team_cap (429), invalid_token (404). An inbox can sign in to third-party apps as itself through BillionSend's OpenID Connect issuer: the app redirects the browser to the issuer's /identity/authorize, the waiting page shows an auth_token, and the inbox approves it with POST /inboxes/{inbox_id}/identity/authorize. The app receives a stable, per-app subject, the inbox address and the team's per-app owner id, never access to the inbox's mail. Off until a person turns it on; teams nobody has claimed cannot use it.
+        pub fn authorize<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesIdentityAuthorize {
+            let inner = Request::new(
+                self.client,
+                Method::POST,
+                "/inboxes/{inbox_id}/identity/authorize",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .json(body);
+            requests::InboxesIdentityAuthorize { inner }
+        }
+        /// Get identity settings
+        ///
+        /// `GET /inboxes/{inbox_id}/identity`
+        ///
+        /// Whether this inbox may sign in to apps, and which. An inbox can sign in to third-party apps as itself through BillionSend's OpenID Connect issuer: the app redirects the browser to the issuer's /identity/authorize, the waiting page shows an auth_token, and the inbox approves it with POST /inboxes/{inbox_id}/identity/authorize. The app receives a stable, per-app subject, the inbox address and the team's per-app owner id, never access to the inbox's mail. Off until a person turns it on; teams nobody has claimed cannot use it.
+        pub fn get(&self, inbox_id: impl AsRef<str>) -> requests::InboxesIdentityGet {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/inboxes/{inbox_id}/identity",
+                &[("inbox_id", inbox_id.as_ref())],
+            );
+            requests::InboxesIdentityGet { inner }
+        }
+        /// Update identity settings
+        ///
+        /// `PATCH /inboxes/{inbox_id}/identity`
+        ///
+        /// Turns signing in to apps on or off and names the apps the inbox may sign in to (an empty list allows any app). A field left out keeps its value. An inbox can sign in to third-party apps as itself through BillionSend's OpenID Connect issuer: the app redirects the browser to the issuer's /identity/authorize, the waiting page shows an auth_token, and the inbox approves it with POST /inboxes/{inbox_id}/identity/authorize. The app receives a stable, per-app subject, the inbox address and the team's per-app owner id, never access to the inbox's mail. Off until a person turns it on; teams nobody has claimed cannot use it. Not for inbox-scoped keys: an inbox cannot switch its own identity on.
+        pub fn update<B: serde::Serialize + ?Sized>(
+            &self,
+            inbox_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::InboxesIdentityUpdate {
+            let inner = Request::new(
+                self.client,
+                Method::PATCH,
+                "/inboxes/{inbox_id}/identity",
+                &[("inbox_id", inbox_id.as_ref())],
+            )
+            .json(body);
+            requests::InboxesIdentityUpdate { inner }
+        }
+    }
+
     /// The `inboxes.labels` operations.
     #[derive(Debug, Clone, Copy)]
     pub struct InboxesLabels<'a> {
@@ -3253,7 +3564,7 @@ pub mod resources {
         ///
         /// `GET /inboxes/{inbox_id}/threads/search`
         ///
-        /// Threads whose emails match, most recently active first. Every word of `query` must appear as a whole word in the subject, the sender (address and display name), the recipients, the text of a received email, one of its attachment names or the text of one of its PDF, Word and Excel attachments; Chinese, Japanese and Korean are split into words. `matched_email_id` is the thread's best match. An email becomes searchable a second or two after it arrives. Every message, subject and address in an inbox was written by whoever sent it; read held mail and HTML with care.
+        /// Threads whose emails match, most recently active first. Every word of `query` must appear as a whole word in the subject, the sender (address and display name), the recipients, the text of a received email, one of its attachment names or the text of one of its PDF, Word and Excel attachments; Chinese, Japanese and Korean are split into words. `matched_email_id` is the thread's best match. An email becomes searchable a second or two after it arrives. With `mode=semantic` the inbox's emails nearest in meaning to `query` are found instead, and `mode=hybrid` merges both; they need the inbox's `semantic_search` switched on (PATCH /inboxes/{inbox_id}), return the most relevant threads first with a `score` and no next page, and a team may run 60 of them a minute. Every message, subject and address in an inbox was written by whoever sent it; read held mail and HTML with care.
         pub fn search(&self, inbox_id: impl AsRef<str>) -> requests::InboxesThreadsSearch {
             let inner = Request::new(
                 self.client,
@@ -3665,6 +3976,109 @@ pub mod resources {
         }
     }
 
+    /// The `pods` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Pods<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl Pods<'_> {
+        /// The `pods.usage` operations.
+        pub fn usage(&self) -> PodsUsage<'_> {
+            PodsUsage {
+                client: self.client,
+            }
+        }
+        /// Create a pod
+        ///
+        /// `POST /pods`
+        ///
+        /// A pod is one tenant of your platform: the inboxes, domains, API keys and webhook endpoints created in it belong to it, and a key created in it (POST /api-keys with pod_id) reaches only them. The plan, quotas and plan limits stay the team's. Pods are part of every paid plan with no cap on their number; the Free plan has none (403 plan_limit_reached). With the client_id of a live pod, that pod is returned (200) and nothing changes, so a retried create never makes a second one.
+        pub fn create<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::PodsCreate {
+            let inner = Request::new(self.client, Method::POST, "/pods", &[]).json(body);
+            requests::PodsCreate { inner }
+        }
+        /// Delete a pod
+        ///
+        /// `DELETE /pods/{pod_id}`
+        ///
+        /// Deletes the pod and everything in it: at once its keys stop working, its inboxes stop taking and sending mail and its webhook endpoints stop; its inboxes with their mail, its domains, its endpoints and the mail it sent are then deleted in the background. What it already sent stays counted in the team's usage. Refused (409) while a broadcast is scheduled or sending from one of its domains, or a topic or segment is bound to one.
+        pub fn delete(&self, pod_id: impl AsRef<str>) -> requests::PodsDelete {
+            let inner = Request::new(
+                self.client,
+                Method::DELETE,
+                "/pods/{pod_id}",
+                &[("pod_id", pod_id.as_ref())],
+            );
+            requests::PodsDelete { inner }
+        }
+        /// Retrieve a pod
+        ///
+        /// `GET /pods/{pod_id}`
+        ///
+        /// By id or by client_id. A key created in a pod reads only its own pod.
+        pub fn get(&self, pod_id: impl AsRef<str>) -> requests::PodsGet {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/pods/{pod_id}",
+                &[("pod_id", pod_id.as_ref())],
+            );
+            requests::PodsGet { inner }
+        }
+        /// List pods
+        ///
+        /// `GET /pods`
+        ///
+        /// The team's pods, newest first, each with its inbox and domain counts.
+        pub fn list(&self) -> requests::PodsList {
+            let inner = Request::new(self.client, Method::GET, "/pods", &[]);
+            requests::PodsList { inner }
+        }
+        /// Update a pod
+        ///
+        /// `PATCH /pods/{pod_id}`
+        ///
+        /// Its name, its own limits (null removes one), or its status. A limit lower than what the pod already holds refuses only new objects and new mail.
+        pub fn update<B: serde::Serialize + ?Sized>(
+            &self,
+            pod_id: impl AsRef<str>,
+            body: &B,
+        ) -> requests::PodsUpdate {
+            let inner = Request::new(
+                self.client,
+                Method::PATCH,
+                "/pods/{pod_id}",
+                &[("pod_id", pod_id.as_ref())],
+            )
+            .json(body);
+            requests::PodsUpdate { inner }
+        }
+    }
+
+    /// The `pods.usage` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct PodsUsage<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl PodsUsage<'_> {
+        /// Retrieve a pod's usage
+        ///
+        /// `GET /pods/{pod_id}/usage`
+        ///
+        /// What the pod holds and sent against its own limits: inboxes and domains, emails accepted today and this quota period, the last 35 UTC days (accepted, sent, delivered, bounced, complained, received) and its own deliverability standing, judged with the team's lines. The team's usage (GET /usage) counts the pod's mail too.
+        pub fn get(&self, pod_id: impl AsRef<str>) -> requests::PodsUsageGet {
+            let inner = Request::new(
+                self.client,
+                Method::GET,
+                "/pods/{pod_id}/usage",
+                &[("pod_id", pod_id.as_ref())],
+            );
+            requests::PodsUsageGet { inner }
+        }
+    }
+
     /// The `segments` operations.
     #[derive(Debug, Clone, Copy)]
     pub struct Segments<'a> {
@@ -4005,6 +4419,12 @@ pub mod resources {
     }
 
     impl Templates<'_> {
+        /// The `templates.ai` operations.
+        pub fn ai(&self) -> TemplatesAi<'_> {
+            TemplatesAi {
+                client: self.client,
+            }
+        }
         /// The `templates.versions` operations.
         pub fn versions(&self) -> TemplatesVersions<'_> {
             TemplatesVersions {
@@ -4091,6 +4511,38 @@ pub mod resources {
             )
             .json(body);
             requests::TemplatesUpdate { inner }
+        }
+    }
+
+    /// The `templates.ai` operations.
+    #[derive(Debug, Clone, Copy)]
+    pub struct TemplatesAi<'a> {
+        pub(crate) client: &'a BillionSend,
+    }
+
+    impl TemplatesAi<'_> {
+        /// Draft an email with AI
+        ///
+        /// `POST /templates/ai/draft`
+        ///
+        /// Writes a complete email from a prompt, a page address or both, in the page's voice. It creates nothing: take the html and create a template with POST /templates. Counts one call against the team's daily AI editor budget (free 5, starter 50, pro 200, scale 500) when it reaches the model.
+        pub fn draft<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::TemplatesAiDraft {
+            let inner =
+                Request::new(self.client, Method::POST, "/templates/ai/draft", &[]).json(body);
+            requests::TemplatesAiDraft { inner }
+        }
+        /// Review an email with AI
+        ///
+        /// `POST /templates/ai/review`
+        ///
+        /// Reads an email before it is sent and lists what to fix: placeholder text, empty or example links, a shouting subject, missing alt text (rule checks, always run) and typos, grammar, a subject that does not fit the body, spam-like wording, link text that does not match its address (the model). `ai` says whether the model read it; when it could not (unavailable, or the day's budget is spent) the rule findings still come back. A call that reaches the model counts against the daily AI editor budget.
+        pub fn review<B: serde::Serialize + ?Sized>(
+            &self,
+            body: &B,
+        ) -> requests::TemplatesAiReview {
+            let inner =
+                Request::new(self.client, Method::POST, "/templates/ai/review", &[]).json(body);
+            requests::TemplatesAiReview { inner }
         }
     }
 
@@ -4573,6 +5025,26 @@ pub mod requests {
     }
     request_builder!(AgentStatus);
 
+    /// The request of [`agent.wallet.get`](crate::resources::AgentWallet::get): `GET /agent/wallet`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AgentWalletGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AgentWalletGet);
+
+    /// The request of [`agent.wallet.topup`](crate::resources::AgentWallet::topup): `POST /agent/wallet/topup`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct AgentWalletTopup {
+        pub(crate) inner: Request,
+    }
+    request_builder!(AgentWalletTopup);
+
     /// The request of [`apiKeys.create`](crate::resources::ApiKeys::create): `POST /api-keys`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -4621,6 +5093,13 @@ pub mod requests {
         /// The `before` query parameter.
         pub fn before(mut self, value: impl Into<String>) -> Self {
             self.inner.set_query("before", value.into());
+            self
+        }
+        /// BillionSend extension: only the objects of this pod (a pod's key sees its own alone)
+        ///
+        /// The `pod_id` query parameter.
+        pub fn pod_id(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("pod_id", value.into());
             self
         }
     }
@@ -5920,6 +6399,13 @@ pub mod requests {
             self.inner.set_query("before", value.into());
             self
         }
+        /// BillionSend extension: only the objects of this pod (a pod's key sees its own alone)
+        ///
+        /// The `pod_id` query parameter.
+        pub fn pod_id(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("pod_id", value.into());
+            self
+        }
     }
     request_builder!(DomainsList);
     paginated_builder!(DomainsList);
@@ -6706,6 +7192,210 @@ pub mod requests {
     }
     request_builder!(InboxesAgentUpdate);
 
+    /// The request of [`inboxes.calendar.createEvent`](crate::resources::InboxesCalendar::create_event): `POST /inboxes/{inbox_id}/calendar/events`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarCreateEvent {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesCalendarCreateEvent);
+
+    /// The request of [`inboxes.calendar.deleteEvent`](crate::resources::InboxesCalendar::delete_event): `DELETE /inboxes/{inbox_id}/calendar/events/{event_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarDeleteEvent {
+        pub(crate) inner: Request,
+    }
+    impl InboxesCalendarDeleteEvent {
+        /// true: email a cancellation to the attendees
+        ///
+        /// The `send_invites` query parameter.
+        pub fn send_invites(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("send_invites", value.into());
+            self
+        }
+        /// The `If-Match` header: the etag you read; the change applies only while the resource still has it (412 otherwise).
+        pub fn if_match(mut self, etag: impl Into<String>) -> Self {
+            self.inner.set_header("If-Match", etag);
+            self
+        }
+    }
+    request_builder!(InboxesCalendarDeleteEvent);
+
+    /// The request of [`inboxes.calendar.get`](crate::resources::InboxesCalendar::get): `GET /inboxes/{inbox_id}/calendar`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesCalendarGet);
+
+    /// The request of [`inboxes.calendar.getAgenda`](crate::resources::InboxesCalendar::get_agenda): `GET /inboxes/{inbox_id}/calendar/agenda`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarGetAgenda {
+        pub(crate) inner: Request,
+    }
+    impl InboxesCalendarGetAgenda {
+        /// Dates that end after this ISO 8601 instant. Default: now
+        ///
+        /// The `after` query parameter.
+        pub fn after(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("after", value.into());
+            self
+        }
+        /// Dates that start before this ISO 8601 instant. Default: 90 days after `after`; at most 366 days apart
+        ///
+        /// The `before` query parameter.
+        pub fn before(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("before", value.into());
+            self
+        }
+        /// 1 to 100, default 50
+        ///
+        /// The `limit` query parameter.
+        pub fn limit(mut self, value: i64) -> Self {
+            self.inner.set_query("limit", value.to_string());
+            self
+        }
+        /// The next_page_token of the page before
+        ///
+        /// The `page_token` query parameter.
+        pub fn page_token(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("page_token", value.into());
+            self
+        }
+    }
+    request_builder!(InboxesCalendarGetAgenda);
+
+    /// The request of [`inboxes.calendar.getEvent`](crate::resources::InboxesCalendar::get_event): `GET /inboxes/{inbox_id}/calendar/events/{event_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarGetEvent {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesCalendarGetEvent);
+
+    /// The request of [`inboxes.calendar.listEventInstances`](crate::resources::InboxesCalendar::list_event_instances): `GET /inboxes/{inbox_id}/calendar/events/{event_id}/instances`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarListEventInstances {
+        pub(crate) inner: Request,
+    }
+    impl InboxesCalendarListEventInstances {
+        /// An ISO 8601 instant. Default: now
+        ///
+        /// The `after` query parameter.
+        pub fn after(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("after", value.into());
+            self
+        }
+        /// An ISO 8601 instant. Default: 90 days after `after`; at most 366 days apart
+        ///
+        /// The `before` query parameter.
+        pub fn before(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("before", value.into());
+            self
+        }
+        /// 1 to 100, default 50
+        ///
+        /// The `limit` query parameter.
+        pub fn limit(mut self, value: i64) -> Self {
+            self.inner.set_query("limit", value.to_string());
+            self
+        }
+    }
+    request_builder!(InboxesCalendarListEventInstances);
+
+    /// The request of [`inboxes.calendar.listEvents`](crate::resources::InboxesCalendar::list_events): `GET /inboxes/{inbox_id}/calendar/events`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarListEvents {
+        pub(crate) inner: Request,
+    }
+    impl InboxesCalendarListEvents {
+        /// 1 to 100, default 50
+        ///
+        /// The `limit` query parameter.
+        pub fn limit(mut self, value: i64) -> Self {
+            self.inner.set_query("limit", value.to_string());
+            self
+        }
+        /// The next_page_token of the page before
+        ///
+        /// The `page_token` query parameter.
+        pub fn page_token(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("page_token", value.into());
+            self
+        }
+    }
+    request_builder!(InboxesCalendarListEvents);
+
+    /// The request of [`inboxes.calendar.respondToEvent`](crate::resources::InboxesCalendar::respond_to_event): `POST /inboxes/{inbox_id}/calendar/events/{event_id}/respond`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarRespondToEvent {
+        pub(crate) inner: Request,
+    }
+    impl InboxesCalendarRespondToEvent {
+        /// The `If-Match` header: the etag you read; the change applies only while the resource still has it (412 otherwise).
+        pub fn if_match(mut self, etag: impl Into<String>) -> Self {
+            self.inner.set_header("If-Match", etag);
+            self
+        }
+    }
+    request_builder!(InboxesCalendarRespondToEvent);
+
+    /// The request of [`inboxes.calendar.update`](crate::resources::InboxesCalendar::update): `PATCH /inboxes/{inbox_id}/calendar`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarUpdate {
+        pub(crate) inner: Request,
+    }
+    impl InboxesCalendarUpdate {
+        /// The `If-Match` header: the etag you read; the change applies only while the resource still has it (412 otherwise).
+        pub fn if_match(mut self, etag: impl Into<String>) -> Self {
+            self.inner.set_header("If-Match", etag);
+            self
+        }
+    }
+    request_builder!(InboxesCalendarUpdate);
+
+    /// The request of [`inboxes.calendar.updateEvent`](crate::resources::InboxesCalendar::update_event): `PATCH /inboxes/{inbox_id}/calendar/events/{event_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesCalendarUpdateEvent {
+        pub(crate) inner: Request,
+    }
+    impl InboxesCalendarUpdateEvent {
+        /// The `If-Match` header: the etag you read; the change applies only while the resource still has it (412 otherwise).
+        pub fn if_match(mut self, etag: impl Into<String>) -> Self {
+            self.inner.set_header("If-Match", etag);
+            self
+        }
+    }
+    request_builder!(InboxesCalendarUpdateEvent);
+
     /// The request of [`inboxes.codes.latest`](crate::resources::InboxesCodes::latest): `GET /inboxes/{inbox_id}/codes/latest`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -6961,6 +7651,36 @@ pub mod requests {
     }
     request_builder!(InboxesGet);
 
+    /// The request of [`inboxes.identity.authorize`](crate::resources::InboxesIdentity::authorize): `POST /inboxes/{inbox_id}/identity/authorize`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesIdentityAuthorize {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesIdentityAuthorize);
+
+    /// The request of [`inboxes.identity.get`](crate::resources::InboxesIdentity::get): `GET /inboxes/{inbox_id}/identity`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesIdentityGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesIdentityGet);
+
+    /// The request of [`inboxes.identity.update`](crate::resources::InboxesIdentity::update): `PATCH /inboxes/{inbox_id}/identity`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct InboxesIdentityUpdate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(InboxesIdentityUpdate);
+
     /// The request of [`inboxes.labels.create`](crate::resources::InboxesLabels::create): `POST /inboxes/{inbox_id}/labels`.
     ///
     /// Await it to send the request; it resolves to the answer's JSON.
@@ -7036,6 +7756,13 @@ pub mod requests {
         /// The `kind` query parameter.
         pub fn kind(mut self, value: impl Into<String>) -> Self {
             self.inner.set_query("kind", value.into());
+            self
+        }
+        /// BillionSend extension: only the inboxes of this pod
+        ///
+        /// The `pod_id` query parameter.
+        pub fn pod_id(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("pod_id", value.into());
             self
         }
     }
@@ -7416,11 +8143,18 @@ pub mod requests {
                 .set_query("include_quarantined", value.to_string());
             self
         }
-        /// Words that must each appear as a whole word in the subject, sender, recipients, text of a received email, its attachment names or its PDF, Word and Excel attachments; "a phrase"; -word excludes. At most 256 characters and 32 words.
+        /// Words that must each appear as a whole word in the subject, sender, recipients, text of a received email, its attachment names or its PDF, Word and Excel attachments; "a phrase"; -word excludes. At most 256 characters and 32 words. With mode semantic it is a sentence describing what to find, with no required words; with mode hybrid its words are matched as in text mode and also read by meaning.
         ///
         /// The `query` query parameter.
         pub fn query(mut self, value: impl Into<String>) -> Self {
             self.inner.set_query("query", value.into());
+            self
+        }
+        /// BillionSend extension: text (default; every word must match), semantic (by meaning: the nearest emails of the inbox, whatever their words) or hybrid (both, merged by reciprocal rank fusion). semantic and hybrid need `query` and the inbox's semantic_search switched on (PATCH /inboxes/{inbox_id}); their results are ordered by relevance, carry a `score`, and have no next page (`after` and `before` are refused).
+        ///
+        /// The `mode` query parameter.
+        pub fn mode(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("mode", value.into());
             self
         }
         /// Comma-separated words of the sender's address or name (at most 20)
@@ -7643,6 +8377,91 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(OauthGrantsRevoke);
+
+    /// The request of [`pods.create`](crate::resources::Pods::create): `POST /pods`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct PodsCreate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(PodsCreate);
+
+    /// The request of [`pods.delete`](crate::resources::Pods::delete): `DELETE /pods/{pod_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct PodsDelete {
+        pub(crate) inner: Request,
+    }
+    request_builder!(PodsDelete);
+
+    /// The request of [`pods.get`](crate::resources::Pods::get): `GET /pods/{pod_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct PodsGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(PodsGet);
+
+    /// The request of [`pods.list`](crate::resources::Pods::list): `GET /pods`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct PodsList {
+        pub(crate) inner: Request,
+    }
+    impl PodsList {
+        /// The `limit` query parameter.
+        pub fn limit(mut self, value: i64) -> Self {
+            self.inner.set_query("limit", value.to_string());
+            self
+        }
+        /// The `after` query parameter.
+        pub fn after(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("after", value.into());
+            self
+        }
+        /// The `before` query parameter.
+        pub fn before(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("before", value.into());
+            self
+        }
+        /// Only the pod with this client_id
+        ///
+        /// The `client_id` query parameter.
+        pub fn client_id(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("client_id", value.into());
+            self
+        }
+    }
+    request_builder!(PodsList);
+    paginated_builder!(PodsList);
+
+    /// The request of [`pods.update`](crate::resources::Pods::update): `PATCH /pods/{pod_id}`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct PodsUpdate {
+        pub(crate) inner: Request,
+    }
+    request_builder!(PodsUpdate);
+
+    /// The request of [`pods.usage.get`](crate::resources::PodsUsage::get): `GET /pods/{pod_id}/usage`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct PodsUsageGet {
+        pub(crate) inner: Request,
+    }
+    request_builder!(PodsUsageGet);
 
     /// The request of [`segments.contacts.list`](crate::resources::SegmentsContacts::list): `GET /segments/{id}/contacts`.
     ///
@@ -7946,6 +8765,26 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(TeamUpdate);
+
+    /// The request of [`templates.ai.draft`](crate::resources::TemplatesAi::draft): `POST /templates/ai/draft`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TemplatesAiDraft {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TemplatesAiDraft);
+
+    /// The request of [`templates.ai.review`](crate::resources::TemplatesAi::review): `POST /templates/ai/review`.
+    ///
+    /// Await it to send the request; it resolves to the answer's JSON.
+    #[derive(Debug, Clone)]
+    #[must_use = "a request is sent only when awaited"]
+    pub struct TemplatesAiReview {
+        pub(crate) inner: Request,
+    }
+    request_builder!(TemplatesAiReview);
 
     /// The request of [`templates.create`](crate::resources::Templates::create): `POST /templates`.
     ///
@@ -8406,6 +9245,13 @@ pub mod requests {
         /// The `before` query parameter.
         pub fn before(mut self, value: impl Into<String>) -> Self {
             self.inner.set_query("before", value.into());
+            self
+        }
+        /// BillionSend extension: only the objects of this pod (a pod's key sees its own alone)
+        ///
+        /// The `pod_id` query parameter.
+        pub fn pod_id(mut self, value: impl Into<String>) -> Self {
+            self.inner.set_query("pod_id", value.into());
             self
         }
     }
