@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 type Call = Box<dyn Fn(BillionSend, Value) -> Pin<Box<dyn Future<Output = Result<Value>> + Send>>>;
 
 /// Opens a stream, reads its first event and closes it.
+#[allow(clippy::result_large_err)] // the SDK's own error type, as every test returns it
 async fn first_event<R>(request: R) -> Result<Value>
 where
     R: IntoFuture<Output = Result<billionsend::EventStream>>,
