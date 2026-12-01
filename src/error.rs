@@ -17,7 +17,7 @@ pub struct ErrorDetails {
     /// For a 429 or a 5xx, the server's `retry-after` hint in seconds, when it sent one.
     pub retry_after: Option<f64>,
     /// The headers of the answer that failed, with lower-case names; empty when there was
-    /// no HTTP answer. An x402 payment challenge is the `payment-required` header of a 402.
+    /// no HTTP answer.
     pub headers: Vec<(String, String)>,
 }
 
@@ -120,7 +120,7 @@ impl Error {
     }
 
     /// A header of the answer that failed (the name in any case), `None` without such a header
-    /// or without an HTTP answer. The x402 challenge of a 402 is `header("payment-required")`.
+    /// or without an HTTP answer.
     pub fn header(&self, name: &str) -> Option<&str> {
         let name = name.to_ascii_lowercase();
         self.details()

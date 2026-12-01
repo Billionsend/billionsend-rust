@@ -127,25 +127,18 @@ async fn a_5xx_carries_retry_after_too() {
 #[tokio::test]
 async fn a_failed_answer_keeps_its_headers() {
     let mock = ContractMock::start().await;
-    mock.error(
-        "POST",
-        "/agent/wallet/topup",
-        402,
-        "payment_required",
-        "Pay",
-    )
-    .header("payment-required", "challenge");
+    mock.error("GET", "/domains", 403, "restricted_api_key", "Not allowed")
+        .header("x-trace", "abc");
     let error = mock
         .builder()
         .max_retries(0)
         .build()
         .unwrap()
-        .agent()
-        .wallet()
-        .topup(&serde_json::json!({ "amount": 5 }))
+        .domains()
+        .list()
         .await
         .unwrap_err();
-    assert_eq!(error.status_code(), Some(402));
-    assert_eq!(error.header("PAYMENT-REQUIRED"), Some("challenge"));
+    assert_eq!(error.status_code(), Some(403));
+    assert_eq!(error.header("X-TRACE"), Some("abc"));
     assert_eq!(error.header("x-missing"), None);
 }

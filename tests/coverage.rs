@@ -241,8 +241,6 @@ fn calls() -> Vec<(&'static str, &'static str, Call)> {
         ("PATCH", "/pods/{pod_id}") => c.pods().update(ID, &b),
         ("DELETE", "/pods/{pod_id}") => c.pods().delete(ID),
         ("GET", "/pods/{pod_id}/usage") => c.pods().usage().get(ID),
-        ("GET", "/agent/wallet") => c.agent().wallet().get(),
-        ("POST", "/agent/wallet/topup") => c.agent().wallet().topup(&b).header("PAYMENT-SIGNATURE", "signed"),
         ("POST", "/templates/ai/draft") => c.templates().ai().draft(&b),
         ("POST", "/templates/ai/review") => c.templates().ai().review(&b),
         ("GET", "/inboxes/{inbox_id}/identity") => c.inboxes().identity().get(INBOX),
@@ -332,7 +330,7 @@ fn the_table_names_every_operation_once() {
     let unique: BTreeSet<(String, String)> = table.iter().cloned().collect();
     assert_eq!(unique.len(), table.len(), "an operation is listed twice");
     assert_eq!(unique, operation_keys());
-    assert_eq!(table.len(), 266);
+    assert_eq!(table.len(), 264);
 }
 
 async fn run_all(minimal: bool) {

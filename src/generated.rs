@@ -149,12 +149,6 @@ pub mod resources {
                 client: self.client,
             }
         }
-        /// The `agent.wallet` operations.
-        pub fn wallet(&self) -> AgentWallet<'_> {
-            AgentWallet {
-                client: self.client,
-            }
-        }
         /// Send the claim link again
         ///
         /// `POST /agent/claim-email`
@@ -219,7 +213,7 @@ pub mod resources {
         ///
         /// `POST /agent/billing/invoice`
         ///
-        /// BillionSend extension, for an unclaimed account. Pays the oldest open invoice of the plan (`payment_due` in `GET /agent/billing`) for exactly what it still owes. An invoice left unpaid 3 days past its due date cancels the plan. The payment is a machine payment: without a credential the answer is HTTP 402 with two challenges for the same amount, a `WWW-Authenticate: Payment` header (MPP, https://mpp.dev: a card through Stripe's Link wallet, or a stablecoin) and a `PAYMENT-REQUIRED` header (x402, https://x402.org: USDC on Base). Pay either and repeat the request with the credential: for MPP in the `Payment-Authorization` header, for x402 in the `PAYMENT-SIGNATURE` header (the `Authorization` header stays your API key); an x402 payment is answered with `PAYMENT-RESPONSE`, the settlement. A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
+        /// BillionSend extension, for an unclaimed account. Pays the oldest open invoice of the plan (`payment_due` in `GET /agent/billing`) for exactly what it still owes. An invoice left unpaid 3 days past its due date cancels the plan. The payment is a machine payment (MPP, https://mpp.dev): without a credential the answer is HTTP 402 with the challenge to pay in the `WWW-Authenticate: Payment` header. Pay it and repeat the request with the credential in the `Payment-Authorization` header (the `Authorization` header stays your API key). The challenge names the payment methods it takes.
         pub fn pay_invoice(&self) -> requests::AgentBillingPayInvoice {
             let inner = Request::new(self.client, Method::POST, "/agent/billing/invoice", &[]);
             requests::AgentBillingPayInvoice { inner }
@@ -228,7 +222,7 @@ pub mod resources {
         ///
         /// `POST /agent/billing/plan`
         ///
-        /// BillionSend extension, for an unclaimed account. Buys the plan at the price `GET /agent/billing` lists plus tax (Stripe Tax, worked out from the address the request came from; the challenge asks for the total); once it is applied the account takes the plan's limits and sends from its shared-domain inbox, with no checkout page and no person (a stablecoin payment needs no one at all). The plan is billed by invoice: each period's invoice is due 7 days after it opens, and `POST /agent/billing/invoice` pays it. Overage is off, so sending stops at the plan's included volume. The payment is a machine payment: without a credential the answer is HTTP 402 with two challenges for the same amount, a `WWW-Authenticate: Payment` header (MPP, https://mpp.dev: a card through Stripe's Link wallet, or a stablecoin) and a `PAYMENT-REQUIRED` header (x402, https://x402.org: USDC on Base). Pay either and repeat the request with the credential: for MPP in the `Payment-Authorization` header, for x402 in the `PAYMENT-SIGNATURE` header (the `Authorization` header stays your API key); an x402 payment is answered with `PAYMENT-RESPONSE`, the settlement. A card payment needs a person to approve it in the Link wallet; a stablecoin payment needs no one (Stripe opens it to US accounts, outside New York, and by request elsewhere).
+        /// BillionSend extension, for an unclaimed account. Buys the plan at the price `GET /agent/billing` lists plus tax (Stripe Tax, worked out from the address the request came from; the challenge asks for the total); once it is applied the account takes the plan's limits and sends from its shared-domain inbox, with no checkout page. The plan is billed by invoice: each period's invoice is due 7 days after it opens, and `POST /agent/billing/invoice` pays it. Overage is off, so sending stops at the plan's included volume. The payment is a machine payment (MPP, https://mpp.dev): without a credential the answer is HTTP 402 with the challenge to pay in the `WWW-Authenticate: Payment` header. Pay it and repeat the request with the credential in the `Payment-Authorization` header (the `Authorization` header stays your API key). The challenge names the payment methods it takes.
         pub fn subscribe<B: serde::Serialize + ?Sized>(
             &self,
             body: &B,
@@ -236,35 +230,6 @@ pub mod resources {
             let inner =
                 Request::new(self.client, Method::POST, "/agent/billing/plan", &[]).json(body);
             requests::AgentBillingSubscribe { inner }
-        }
-    }
-
-    /// The `agent.wallet` operations.
-    #[derive(Debug, Clone, Copy)]
-    pub struct AgentWallet<'a> {
-        pub(crate) client: &'a BillionSend,
-    }
-
-    impl AgentWallet<'_> {
-        /// Get the wallet's balance and what it pays for
-        ///
-        /// `GET /agent/wallet`
-        ///
-        /// BillionSend extension, for an account a wallet opened. The balance, what it pays for and at what price, the Free allowance used first, the top-ups Stripe is still verifying and the latest ledger rows.
-        pub fn get(&self) -> requests::AgentWalletGet {
-            let inner = Request::new(self.client, Method::GET, "/agent/wallet", &[]);
-            requests::AgentWalletGet { inner }
-        }
-        /// Put money on a wallet's balance
-        ///
-        /// `POST /agent/wallet/topup`
-        ///
-        /// BillionSend extension, no API key needed: the wallet that pays is the account. Without a payment the answer is HTTP 402 with an x402 challenge (`PAYMENT-REQUIRED`) for the amount plus tax (Stripe Tax, from the address the request came from; 422 `tax_location_unknown` when it cannot be placed, and nothing is charged); pay it (USDC on Base) and repeat the same request with the signed payment in the `PAYMENT-SIGNATURE` header. The wallet's first top-up opens its account, an unclaimed one with no contact and no claim link, and returns its key; a later top-up of the same wallet finds the same account. The balance is credited the amount before tax, once Stripe has verified the transaction; it pays for what the account uses past the Free allowance (see `prices`: sends, received messages, inboxes and verified addresses), does not expire and is not refunded; mail that bounced or was refused after it was sent is not given back.
-        pub fn topup<B: serde::Serialize + ?Sized>(&self, body: &B) -> requests::AgentWalletTopup {
-            let inner = Request::new(self.client, Method::POST, "/agent/wallet/topup", &[])
-                .json(body)
-                .without_auth();
-            requests::AgentWalletTopup { inner }
         }
     }
 
@@ -5024,26 +4989,6 @@ pub mod requests {
         pub(crate) inner: Request,
     }
     request_builder!(AgentStatus);
-
-    /// The request of [`agent.wallet.get`](crate::resources::AgentWallet::get): `GET /agent/wallet`.
-    ///
-    /// Await it to send the request; it resolves to the answer's JSON.
-    #[derive(Debug, Clone)]
-    #[must_use = "a request is sent only when awaited"]
-    pub struct AgentWalletGet {
-        pub(crate) inner: Request,
-    }
-    request_builder!(AgentWalletGet);
-
-    /// The request of [`agent.wallet.topup`](crate::resources::AgentWallet::topup): `POST /agent/wallet/topup`.
-    ///
-    /// Await it to send the request; it resolves to the answer's JSON.
-    #[derive(Debug, Clone)]
-    #[must_use = "a request is sent only when awaited"]
-    pub struct AgentWalletTopup {
-        pub(crate) inner: Request,
-    }
-    request_builder!(AgentWalletTopup);
 
     /// The request of [`apiKeys.create`](crate::resources::ApiKeys::create): `POST /api-keys`.
     ///

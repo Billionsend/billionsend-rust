@@ -2,7 +2,7 @@
 
 The official Rust client for the [BillionSend](https://billionsend.com) email API: send email, run inboxes for people and agents, stream inbox events, verify webhooks, and manage domains, contacts, broadcasts and automations.
 
-- Every API operation (266), one method each, named after the operation in the BillionSend OpenAPI document.
+- Every API operation (264), one method each, named after the operation in the BillionSend OpenAPI document.
 - Answers as `serde_json::Value`, or any type you deserialise them into with `.json::<T>()`. Request bodies are anything that implements `serde::Serialize`.
 - Errors as one enum, a variant per kind, each with the status, the API's error name, the message and the request id.
 - Safe sends: every send carries an `Idempotency-Key`, so retries after a timeout never send twice.
@@ -113,7 +113,7 @@ Every call returns `Result<T, billionsend::Error>`. The variant says what kind o
 | `Error::WebhookVerification` | a webhook that does not verify |
 | `Error::Application` | made up by the client without a call: an empty (or `.`, `..`) path parameter, or a header value HTTP cannot carry (`name()` is `"invalid_header"`; the message never holds the value) |
 
-Each carries `status_code()`, `name()` (the API's error name, such as `validation_error`; `application_error` when the API sent none), `message()` and `request_id()`, the answer's `x-request-id`: the same id the request has on the dashboard's Logs page, so quote it when you ask about a request. `header(name)` reads a header of the failed answer (such as the `payment-required` challenge of a `402`; `None` without one).
+Each carries `status_code()`, `name()` (the API's error name, such as `validation_error`; `application_error` when the API sent none), `message()` and `request_id()`, the answer's `x-request-id`: the same id the request has on the dashboard's Logs page, so quote it when you ask about a request. `header(name)` reads a header of the failed answer (`None` without one).
 
 ```rust,no_run
 # async fn run(bs: billionsend::BillionSend, id: &str) -> Result<(), billionsend::Error> {
@@ -290,31 +290,6 @@ let signup = BillionSend::from_env()
 let agent = BillionSend::new(signup["api_key"].as_str().unwrap_or_default());
 println!("{}", signup["inbox"]["email_address"]);
 # let _ = agent;
-# Ok(()) }
-```
-
-## An agent that pays from its own wallet
-
-`agent().wallet().topup(..)` needs no API key: the wallet that pays is the account. The first answer is a `402` whose `PAYMENT-REQUIRED` header is the [x402](https://x402.org) challenge; sign it with your x402 client and repeat the request with the signed payment in the `PAYMENT-SIGNATURE` header. The first top-up of a wallet opens its account and returns its key once; `agent().wallet().get()` reads the balance after that.
-
-```rust,no_run
-# fn sign(challenge: &str) -> String { challenge.to_owned() }
-# async fn run() -> Result<(), billionsend::Error> {
-use billionsend::{BillionSend, Error};
-use serde_json::json;
-
-let client = BillionSend::from_env(); // no key yet
-let body = json!({ "amount": 5 }); // whole US dollars: 5, 10, 20 or 50
-let paid = match client.agent().wallet().topup(&body).await {
-    Err(error @ Error::Api(_)) if error.status_code() == Some(402) => {
-        let signed = sign(error.header("payment-required").unwrap_or_default()); // your x402 client
-        client.agent().wallet().topup(&body).header("PAYMENT-SIGNATURE", signed).await?
-    }
-    other => other?,
-};
-
-let agent = BillionSend::new(paid["api_key"].as_str().unwrap_or_default()); // returned once, by the first top-up
-println!("{}", agent.agent().wallet().get().await?["balance_micros"]);
 # Ok(()) }
 ```
 
